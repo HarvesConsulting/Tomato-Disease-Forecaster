@@ -1,14 +1,13 @@
 import React from 'react';
 import { useTranslation, Trans } from 'react-i18next';
-import { CloseIcon, MailIcon, InstagramIcon, BeakerIcon } from './Icons';
+import { CloseIcon, MailIcon, InstagramIcon } from './Icons';
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  onNavigate: (view: 'diseaseModels') => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const { t } = useTranslation();
   
   return (
@@ -36,15 +35,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate })
 
           <div className="flex-grow p-6 overflow-y-auto bg-slate-50/50">
             <div className="space-y-8">
-               <div>
-                <button
-                  onClick={() => onNavigate('diseaseModels')}
-                  className="w-full flex items-center gap-3 p-3 rounded-lg text-left text-slate-700 hover:bg-emerald-100 hover:text-emerald-800 transition-colors group"
-                >
-                  <BeakerIcon className="w-5 h-5 flex-shrink-0 text-slate-500 group-hover:text-emerald-600 transition-colors" />
-                  <span className="text-sm font-semibold">{t('sidebarDiseaseModels')}</span>
-                </button>
-             </div>
               <div>
                 <h3 className="text-lg font-semibold text-emerald-700 mb-3">{t('aboutProgram')}</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">

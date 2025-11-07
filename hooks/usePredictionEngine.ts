@@ -97,6 +97,9 @@ function generateSprayTreatments(
     });
 }
 
+const COND_HOURS_TRIGGER = 3;
+const hasCond = (day: DailyData) => (day.condHours || 0) >= COND_HOURS_TRIGGER;
+
 export const usePredictionEngine = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,10 +117,12 @@ export const usePredictionEngine = () => {
       const plantingDate = parseISO(inputs.plantingDate);
 
       // --- Models ---
+      const lateBlightRiskDaysCount = daily.filter(hasCond).length;
+      
       // 1. Late Blight (Main Model) - Process only if selected
       const lateBlightTreatments = inputs.selectedDiseases.includes('Фітофтороз') 
         ? generateSprayTreatments(
-            computeMultiSpraySchedule(daily, rain, plantingDate),
+            computeMultiSpraySchedule(daily, rain, plantingDate, inputs.mode),
             rotationLateBlight,
             daily,
             rain,
@@ -131,6 +136,20 @@ export const usePredictionEngine = () => {
       const alternariaRiskDays = daily.filter(d => isAlternariaRisk(d)).map(d => d.date);
       const bacteriosisRiskDays = daily.filter(d => isBacterialRisk(d, d.rain || 0)).map(d => d.date);
       
+      const diseaseRiskDays: Record<string, number> = {};
+      if (inputs.selectedDiseases.includes('Фітофтороз')) {
+        diseaseRiskDays['Фітофтороз'] = lateBlightRiskDaysCount;
+      }
+      if (inputs.selectedDiseases.includes('Сіра гниль')) {
+        diseaseRiskDays['Сіра гниль'] = grayMoldRiskDays.length;
+      }
+      if (inputs.selectedDiseases.includes('Альтернаріоз')) {
+        diseaseRiskDays['Альтернаріоз'] = alternariaRiskDays.length;
+      }
+      if (inputs.selectedDiseases.includes('Бактеріоз')) {
+        diseaseRiskDays['Бактеріоз'] = bacteriosisRiskDays.length;
+      }
+
       const otherDiseasesConfig = [
           { name: "Сіра гниль", riskDates: grayMoldRiskDays, rotation: rotationGrayMold },
           { name: "Альтернаріоз", riskDates: alternariaRiskDays, rotation: rotationAlternaria },
@@ -201,6 +220,7 @@ export const usePredictionEngine = () => {
         rainDaily: rain,
         hourlyData: hourly,
         suitableHours: extractSuitableSprayHours(hourly),
+        diseaseRiskDays,
       };
     } catch (e: any) {
       setError(e.message || "errorUnknown");

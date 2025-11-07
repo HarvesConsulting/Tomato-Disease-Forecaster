@@ -174,7 +174,7 @@ export async function fetchCombinedWeather(lat: number, lon: number, startDateSt
 }
 
 // "Conditional" model for Late Blight, based on favorable hours and rain intervals
-export function computeMultiSpraySchedule(dailyData: DailyData[], rainData: RainData[], plantingDate: Date): Date[] {
+export function computeMultiSpraySchedule(dailyData: DailyData[], rainData: RainData[], plantingDate: Date, mode: 'forecast' | 'archive'): Date[] {
     const COND_HOURS_TRIGGER = 3;
     const RAIN_HIGH_THRESHOLD_MM = 12.7;
 
@@ -183,7 +183,7 @@ export function computeMultiSpraySchedule(dailyData: DailyData[], rainData: Rain
     const sprays: Date[] = [];
     if (!plantingDate) return [];
 
-    const firstPossibleDate = addDays(plantingDate, 7);
+    const firstPossibleDate = mode === 'archive' ? addDays(plantingDate, 7) : plantingDate;
 
     // Find the first day with favorable conditions, at least 7 days after planting
     const firstSprayDay = dailyData.find(day => day.date >= firstPossibleDate && hasCond(day));

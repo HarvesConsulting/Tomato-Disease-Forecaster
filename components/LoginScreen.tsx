@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LogoIcon } from './Icons';
+import { LogoIcon, EyeIcon, EyeOffIcon } from './Icons';
 
 interface LoginScreenProps {
   onLogin: (user: string, pass: string) => boolean;
@@ -11,6 +11,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, loginError })
   const { t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -76,18 +77,31 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, loginError })
               <label htmlFor="password"className="block text-sm font-medium text-slate-700">
                 {t('passwordLabel')}
               </label>
-              <div className="mt-1">
+              <div className="mt-1 relative">
                 <input
                   id="password"
                   name="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 bg-white/80 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
+                  className="w-full px-4 py-3 pr-10 bg-white/80 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
                   placeholder="password"
                 />
+                 <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-sm leading-5 text-slate-500 hover:text-slate-800 transition-colors"
+                    aria-label={showPassword ? t('hidePasswordLabel') : t('showPasswordLabel')}
+                    title={showPassword ? t('hidePasswordLabel') : t('showPasswordLabel')}
+                  >
+                    {showPassword ? (
+                      <EyeOffIcon className="h-5 w-5" />
+                    ) : (
+                      <EyeIcon className="h-5 w-5" />
+                    )}
+                  </button>
               </div>
             </div>
 

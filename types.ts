@@ -6,6 +6,7 @@ export interface PredictionInput {
   plantingDate: string;
   harvestDate: string;
   selectedDiseases: string[];
+  mode: 'forecast' | 'archive';
 }
 
 export interface DailyData {
@@ -75,4 +76,5 @@ export interface PredictionResult {
   rainDaily: RainData[];
   hourlyData: HourlyData[];
   suitableHours: Record<string, string[]>;
+  diseaseRiskDays: Record<string, number>;
 }

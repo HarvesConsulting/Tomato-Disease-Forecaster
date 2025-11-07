@@ -172,7 +172,8 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
       lon: parseFloat(lon),
       plantingDate,
       harvestDate,
-      selectedDiseases
+      selectedDiseases,
+      mode
     });
   };
   

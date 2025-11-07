@@ -47,20 +47,33 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({ onBack, result }) => {
                 </div>
             </div>
 
-            <div>
-                <h3 className="font-semibold text-slate-700 mb-2">{t('treatmentsByDisease')}</h3>
-                <ul className="space-y-2 text-sm bg-white p-3 rounded-lg border">
-                    <li className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
-                        <span className="font-medium text-slate-700">{t('diseaseLateBlight')}</span>
-                        <span className="font-bold text-lg text-slate-800">{result.lateBlight.length}</span>
-                    </li>
-                    {result.otherDiseases.map(d => (
-                         <li key={d.name} className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
-                            <span className="font-medium text-slate-700">{t(diseaseKeyMap[d.name] || d.name)}</span>
-                            <span className="font-bold text-lg text-slate-800">{d.entries.length}</span>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                    <h3 className="font-semibold text-slate-700 mb-2">{t('treatmentsByDisease')}</h3>
+                    <ul className="space-y-2 text-sm bg-white p-3 rounded-lg border">
+                        <li className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
+                            <span className="font-medium text-slate-700">{t('diseaseLateBlight')}</span>
+                            <span className="font-bold text-lg text-slate-800">{result.lateBlight.length}</span>
                         </li>
-                    ))}
-                </ul>
+                        {result.otherDiseases.map(d => (
+                            <li key={d.name} className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
+                                <span className="font-medium text-slate-700">{t(diseaseKeyMap[d.name] || d.name)}</span>
+                                <span className="font-bold text-lg text-slate-800">{d.entries.length}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+                <div>
+                    <h3 className="font-semibold text-slate-700 mb-2">{t('riskDaysByDisease')}</h3>
+                    <ul className="space-y-2 text-sm bg-white p-3 rounded-lg border">
+                        {Object.entries(result.diseaseRiskDays).map(([diseaseName, count]) => (
+                            <li key={diseaseName} className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
+                                <span className="font-medium text-slate-700">{t(diseaseKeyMap[diseaseName] || diseaseName)}</span>
+                                <span className="font-bold text-lg text-slate-800">{count}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             </div>
             
         </div>
