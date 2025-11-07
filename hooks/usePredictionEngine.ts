@@ -1,0 +1,214 @@
+import { useState, useCallback } from 'react';
+import type { PredictionInput, PredictionResult, DailyData, RainData, SprayTreatment, IntegratedTreatment } from '../types';
+import { 
+    fetchCombinedWeather,
+    computeMultiSpraySchedule,
+    extractSuitableSprayHours 
+} from '../services/weatherEngine';
+import { isGrayMoldRisk, isAlternariaRisk, isBacterialRisk } from '../services/diseaseModels';
+import { format, parseISO, differenceInDays, isValid as isValidDate } from 'date-fns';
+import React from 'react';
+import { productInfo, productLinks, rotationLateBlight, rotationGrayMold, rotationAlternaria, rotationBacteriosis } from '../constants';
+
+
+// Helper from original Step4Results.js
+function getAdvancedTreatments(riskDates: (Date|string)[], minGap = 7, shortGap = 5): { date: Date, gap: number }[] {
+  if (!riskDates || riskDates.length === 0) return [];
+
+  const parsedDates = riskDates
+    .map((d) => typeof d === "string" ? parseISO(d) : d)
+    .filter((d) => isValidDate(d));
+
+  if (parsedDates.length === 0) return [];
+
+  const sorted = parsedDates.sort((a, b) => a.getTime() - b.getTime());
+  const selected: { date: Date, gap: number }[] = [];
+  let i = 0;
+
+  while (i < sorted.length) {
+    const current = sorted[i];
+    if (
+      !selected.length ||
+      differenceInDays(current, selected[selected.length - 1].date) >= selected[selected.length - 1].gap
+    ) {
+      let streak = 1;
+      let j = i + 1;
+      while (j < sorted.length && differenceInDays(sorted[j], sorted[j - 1]) === 1) {
+        streak++;
+        j++;
+      }
+      const gap = streak >= 4 ? shortGap : minGap;
+      selected.push({ date: current, gap });
+    }
+    i++;
+  }
+
+  return selected;
+}
+
+function getAccumulatedStats(diagnostics: DailyData[] = [], prevDate: Date, currentDate: Date, rainDaily: RainData[] = []) {
+  if (!prevDate || !currentDate || !isValidDate(prevDate) || !isValidDate(currentDate)) {
+    return { rain: 0, condHours: 0 };
+  }
+
+  const rainEntries = rainDaily.filter(entry => entry.date >= prevDate && entry.date <= currentDate);
+  const condEntries = diagnostics.filter(entry => entry.date >= prevDate && entry.date <= currentDate);
+  const rainSum = rainEntries.reduce((sum, entry) => sum + (Number(entry.rain) || 0), 0);
+  const hoursSum = condEntries.reduce((sum, entry) => sum + (Number(entry.condHours) || 0), 0);
+
+  return { rain: rainSum, condHours: hoursSum };
+}
+
+function generateSprayTreatments(
+    dates: Date[],
+    rotation: string[],
+    diagnostics: DailyData[],
+    rainDaily: RainData[],
+    suitableHours: Record<string, string[]>,
+    plantingDate: Date
+): SprayTreatment[] {
+    return dates.map((date, i) => {
+        const prev = i > 0 ? dates[i - 1] : plantingDate;
+        const dateStr = format(date, "dd.MM.yyyy");
+        const product = rotation[i % rotation.length];
+        const recommendedHours = suitableHours[dateStr] || [];
+        const backData = getAccumulatedStats(diagnostics, prev, date, rainDaily);
+
+        return {
+            Дата: dateStr,
+            Препарат: `${product} (${productInfo[product] || "—"})`,
+            // FIX: Replaced JSX with React.createElement. The .ts file extension caused the JSX syntax to be misinterpreted by the compiler, leading to a cascade of errors.
+            Рекомендація: productLinks[product]
+              ? React.createElement(
+                  'a',
+                  {
+                    href: productLinks[product],
+                    target: '_blank',
+                    rel: 'noreferrer',
+                    className: 'text-blue-600 hover:underline',
+                  },
+                  'Деталі продукту'
+                )
+              : "—",
+            Інтервал: differenceInDays(date, prev) + ' днів',
+            'Рекомендовані години': recommendedHours.length ? recommendedHours.join(", ") : "—",
+            backData,
+        };
+    });
+}
+
+export const usePredictionEngine = () => {
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const generatePredictions = useCallback(async (inputs: PredictionInput): Promise<PredictionResult | null> => {
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const { daily, hourly, rain } = await fetchCombinedWeather(inputs.lat, inputs.lon, inputs.plantingDate, inputs.harvestDate);
+      if (daily.length === 0) {
+        throw new Error("errorFetchWeather");
+      }
+      
+      const plantingDate = parseISO(inputs.plantingDate);
+
+      // --- Models ---
+      // 1. Late Blight (Main Model) - Process only if selected
+      const lateBlightTreatments = inputs.selectedDiseases.includes('Фітофтороз') 
+        ? generateSprayTreatments(
+            computeMultiSpraySchedule(daily, rain, plantingDate),
+            rotationLateBlight,
+            daily,
+            rain,
+            extractSuitableSprayHours(hourly),
+            plantingDate
+          )
+        : [];
+
+      // 2. Other Diseases - Process only selected ones
+      const grayMoldRiskDays = daily.filter(d => isGrayMoldRisk(d)).map(d => d.date);
+      const alternariaRiskDays = daily.filter(d => isAlternariaRisk(d)).map(d => d.date);
+      const bacteriosisRiskDays = daily.filter(d => isBacterialRisk(d, d.rain || 0)).map(d => d.date);
+      
+      const otherDiseasesConfig = [
+          { name: "Сіра гниль", riskDates: grayMoldRiskDays, rotation: rotationGrayMold },
+          { name: "Альтернаріоз", riskDates: alternariaRiskDays, rotation: rotationAlternaria },
+          { name: "Бактеріоз", riskDates: bacteriosisRiskDays, rotation: rotationBacteriosis },
+      ];
+
+      const otherDiseasesTreatments = otherDiseasesConfig
+        .filter(disease => inputs.selectedDiseases.includes(disease.name))
+        .map(disease => ({
+            name: disease.name,
+            entries: generateSprayTreatments(
+                getAdvancedTreatments(disease.riskDates).map(t => t.date),
+                disease.rotation,
+                daily,
+                rain,
+                extractSuitableSprayHours(hourly),
+                plantingDate
+            )
+        }));
+
+      // --- Integrated System ---
+      const allTreatments: (SprayTreatment & { disease: string })[] = [];
+      lateBlightTreatments.forEach(t => allTreatments.push({...t, disease: 'Фітофтороз'}));
+      otherDiseasesTreatments.forEach(group => {
+          group.entries.forEach(t => allTreatments.push({...t, disease: group.name}));
+      });
+      
+      const integratedMap: { [key: string]: { date: Date, treatments: (SprayTreatment & { disease: string })[] } } = {};
+      allTreatments.sort((a,b) => parseISO(a.Дата.split('.').reverse().join('-')).getTime() - parseISO(b.Дата.split('.').reverse().join('-')).getTime()).forEach(t => {
+          const date = parseISO(t.Дата.split('.').reverse().join('-'));
+          let merged = false;
+          for (const key in integratedMap) {
+              const existingDate = integratedMap[key].date;
+              if (Math.abs(differenceInDays(date, existingDate)) <= 3) {
+                  integratedMap[key].treatments.push(t);
+                  merged = true;
+                  break;
+              }
+          }
+          if (!merged) {
+              integratedMap[t.Дата] = { date, treatments: [t] };
+          }
+      });
+
+      const integratedSystem: IntegratedTreatment[] = Object.values(integratedMap)
+        .sort((a, b) => a.date.getTime() - b.date.getTime())
+        .map((group, index) => {
+          const uniqueProducts = [...new Set(group.treatments.map(t => t.Препарат))];
+          const uniqueRecs = [...new Set(group.treatments.map(t => t.Рекомендація))];
+          const uniqueDiseases = [...new Set(group.treatments.map(t => t.disease))];
+
+          return {
+              Номер: index + 1,
+              Дата: format(group.date, "dd.MM.yyyy"),
+              Препарат: uniqueProducts.join(', '),
+              Рекомендація: uniqueRecs,
+              backData: group.treatments[0].backData,
+              Хвороби: uniqueDiseases.join(', '),
+          }
+      });
+
+      return {
+        inputs,
+        lateBlight: lateBlightTreatments,
+        otherDiseases: otherDiseasesTreatments,
+        integratedSystem,
+        diagnostics: daily,
+        rainDaily: rain,
+        hourlyData: hourly,
+        suitableHours: extractSuitableSprayHours(hourly),
+      };
+    } catch (e: any) {
+      setError(e.message || "errorUnknown");
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  return { isLoading, error, generatePredictions };
+};

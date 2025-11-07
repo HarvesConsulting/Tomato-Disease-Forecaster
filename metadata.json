@@ -1,0 +1,5 @@
+{
+  "name": "Tomato Disease Forecaster",
+  "description": "An advanced forecasting tool for tomato diseases. It provides spray schedules based on weather data to protect crops from late blight, gray mold, alternaria, and bacteriosis.",
+  "requestFramePermissions": []
+}
