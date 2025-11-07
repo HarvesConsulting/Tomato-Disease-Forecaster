@@ -14,8 +14,9 @@ import { IntegratedSystemPage } from './components/pages/IntegratedSystemPage';
 import { CardDetailPage } from './components/pages/CardDetailPage';
 import { DiseaseModelsPage } from './components/pages/DiseaseModelsPage';
 import { RiskGraphPage } from './components/pages/RiskCalendarPage';
+import { InstructionsPage } from './components/pages/InstructionsPage';
 
-type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph';
+type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph' | 'instructions';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('login');
@@ -104,6 +105,8 @@ const App: React.FC = () => {
             return selectedCard && <CardDetailPage cardData={selectedCard} onBack={() => handleNavigate('results')} />;
         case 'riskGraph':
             return results && <RiskGraphPage result={results} onBack={() => handleNavigate('results')} />;
+        case 'instructions':
+            return <InstructionsPage onBack={() => handleNavigate('form')} />;
         default:
             return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
     }
@@ -165,7 +168,7 @@ const App: React.FC = () => {
       <footer className="text-center py-4 text-slate-500 text-sm">
         <p>&copy; {new Date().getFullYear()} {t('headerTitle')}. {t('footerRights')}</p>
       </footer>
-      {isLoggedIn && <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} />}
+      {isLoggedIn && <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} onNavigate={(view) => { handleNavigate(view); setSidebarOpen(false); }} />}
     </div>
   );
 };

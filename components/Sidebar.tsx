@@ -1,13 +1,16 @@
 import React from 'react';
 import { useTranslation, Trans } from 'react-i18next';
-import { CloseIcon, MailIcon, InstagramIcon } from './Icons';
+import { CloseIcon, MailIcon, InstagramIcon, BookOpenIcon } from './Icons';
+
+type NavigableView = 'instructions';
 
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
+  onNavigate: (view: NavigableView) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate }) => {
   const { t } = useTranslation();
   
   return (
@@ -35,6 +38,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
           <div className="flex-grow p-6 overflow-y-auto bg-slate-50/50">
             <div className="space-y-8">
+
+              <div>
+                <ul className="space-y-3">
+                  <li>
+                    <button onClick={() => onNavigate('instructions')} className="flex items-center gap-3 text-slate-700 hover:text-emerald-600 transition-colors group w-full text-left">
+                        <BookOpenIcon className="w-5 h-5 flex-shrink-0 text-slate-500 group-hover:text-emerald-500 transition-colors" />
+                        <span className="text-sm font-medium">{t('sidebarInstructions')}</span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+
               <div>
                 <h3 className="text-lg font-semibold text-emerald-700 mb-3">{t('aboutProgram')}</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">

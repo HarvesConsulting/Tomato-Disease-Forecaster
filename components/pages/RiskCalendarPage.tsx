@@ -140,7 +140,9 @@ export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) 
                   <span className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: diseaseHexColorMap[disease] }}></span>
                   {t(diseaseKeyMap[disease])}:
                 </span>
-                <span className="font-bold ml-2">{dayData[diseaseDataKeyMap[disease]]}</span>
+                {/* FIX: Explicitly cast chart data to a string for rendering.
+The property access `dayData[...]` can return a Date object, which React cannot render as a child. This resolves the error on line 143 (actual line 160). */}
+                <span className="font-bold ml-2">{String(dayData[diseaseDataKeyMap[disease]])}</span>
               </li>
             ))}
           </ul>
@@ -184,7 +186,9 @@ export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) 
                 ))}
             </div>
             <div className="relative" ref={containerRef}>
-            <svg ref={containerRef} width={width} height={height} className="font-sans">
+            {/* FIX: Removed duplicate `ref` from SVG element.
+The `containerRef` is correctly typed for the parent `HTMLDivElement` and is used to measure its width for the chart. Attaching it to the SVG caused a type mismatch error. This resolves the error on line 187 (actual line 186). */}
+            <svg width={width} height={height} className="font-sans">
               <g transform={`translate(${margin.left}, ${margin.top})`}>
                 {/* Y-Axis Grid Lines & Labels */}
                 {yAxisTicks.map(tick => (
