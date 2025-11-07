@@ -39,7 +39,7 @@ export interface SprayTreatment {
   Препарат: string;
   // FIX: Using React.ReactNode instead of JSX.Element to avoid issues with the JSX namespace not being found.
   Рекомендація: React.ReactNode;
-  Інтервал: string;
+  Інтервал: number;
   'Рекомендовані години': string;
   backData: {
     rain: number;

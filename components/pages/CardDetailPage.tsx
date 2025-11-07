@@ -54,7 +54,7 @@ export const CardDetailPage: React.FC<CardDetailPageProps> = ({ onBack, cardData
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                     <div className="bg-slate-50 p-3 rounded-lg border"><strong>{t('cardDate')}</strong> {cardData.Дата}</div>
                     <div className="bg-slate-50 p-3 rounded-lg border"><strong>{t('cardProduct')}</strong> {cardData.Препарат}</div>
-                    <div className="bg-slate-50 p-3 rounded-lg border col-span-1 sm:col-span-2"><strong>{t('cardInterval')}</strong> {cardData.Інтервал}</div>
+                    <div className="bg-slate-50 p-3 rounded-lg border col-span-1 sm:col-span-2"><strong>{t('cardIntervalDays')}</strong> {cardData.Інтервал}</div>
                 </div>
             </div>
 

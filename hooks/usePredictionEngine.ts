@@ -96,7 +96,7 @@ function generateSprayTreatments(
                   'Деталі продукту'
                 )
               : "—",
-            Інтервал: t('cardInterval_days', { count: intervalDays }),
+            Інтервал: intervalDays,
             'Рекомендовані години': recommendedHours.length ? recommendedHours.join(", ") : "—",
             backData,
         };
