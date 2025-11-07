@@ -136,6 +136,9 @@ const resources = {
       inst_results_toolbar: 'Використовуйте панель інструментів для доступу до детальної інформації: "Погода" (погодинні дані), "Графік ризиків" (візуалізація ризиків), "Звіт" (зведена статистика) та "Інтегрована система" (об\'єднаний план обробок).',
       inst_export_title: 'Крок 7: Експорт даних',
       inst_export_text: 'Ви можете зберегти звіт по інтегрованій системі захисту у форматі .txt для подальшого використання, натиснувши відповідну кнопку на сторінці результатів.',
+      cardInterval_days_one: '{{count}} день',
+      cardInterval_days_few: '{{count}} дні',
+      cardInterval_days_many: '{{count}} днів',
     },
   },
   en: {
@@ -272,6 +275,8 @@ const resources = {
       inst_results_toolbar: 'Use the toolbar to access detailed information: "Weather" (hourly data), "Risk Graph" (risk visualization), "Report" (summary statistics), and "Integrated System" (a combined treatment plan).',
       inst_export_title: 'Step 7: Exporting Data',
       inst_export_text: 'You can save the integrated protection system report in .txt format for further use by clicking the corresponding button on the results page.',
+      cardInterval_days_one: '{{count}} day',
+      cardInterval_days_other: '{{count}} days',
     },
   },
   az: {
@@ -408,6 +413,7 @@ const resources = {
       inst_results_toolbar: 'Ətraflı məlumat əldə etmək üçün alətlər panelindən istifadə edin: "Hava" (saatlıq məlumatlar), "Risk Qrafiki" (risk vizualizasiyası), "Hesabat" (xülasə statistikası) və "İnteqrasiya Sistemi" (birləşdirilmiş müalicə planı).',
       inst_export_title: 'Addım 7: Məlumatların İxracı',
       inst_export_text: 'Nəticələr səhifəsindəki müvafiq düyməni basaraq inteqrasiya edilmiş qoruma sistemi hesabatını .txt formatında saxlaya bilərsiniz.',
+      cardInterval_days: '{{count}} gün',
     },
   },
 };

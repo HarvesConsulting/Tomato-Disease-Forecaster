@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { PredictionInput, PredictionResult, DailyData, RainData, SprayTreatment, IntegratedTreatment, RiskDay } from '../types';
 import { 
     fetchCombinedWeather,
@@ -66,6 +67,7 @@ function generateSprayTreatments(
     rainDaily: RainData[],
     suitableHours: Record<string, string[]>,
     plantingDate: Date,
+    t: (key: string, options?: any) => string,
     lastApplicationDate?: Date
 ): SprayTreatment[] {
     return dates.map((date, i) => {
@@ -76,6 +78,7 @@ function generateSprayTreatments(
         const product = rotation[i % rotation.length];
         const recommendedHours = suitableHours[dateStr] || [];
         const backData = getAccumulatedStats(diagnostics, prev, date, rainDaily);
+        const intervalDays = differenceInDays(date, prev);
 
         return {
             Дата: dateStr,
@@ -93,7 +96,7 @@ function generateSprayTreatments(
                   'Деталі продукту'
                 )
               : "—",
-            Інтервал: differenceInDays(date, prev) + ' днів',
+            Інтервал: t('cardInterval_days', { count: intervalDays }),
             'Рекомендовані години': recommendedHours.length ? recommendedHours.join(", ") : "—",
             backData,
         };
@@ -106,6 +109,7 @@ const hasCond = (day: DailyData) => (day.condHours || 0) >= COND_HOURS_TRIGGER;
 export const usePredictionEngine = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useTranslation();
 
   const generatePredictions = useCallback(async (inputs: PredictionInput): Promise<PredictionResult | null> => {
     setIsLoading(true);
@@ -133,6 +137,7 @@ export const usePredictionEngine = () => {
             rain,
             extractSuitableSprayHours(hourly),
             plantingDate,
+            t,
             lastApplicationDate
           )
         : [];
@@ -179,7 +184,8 @@ export const usePredictionEngine = () => {
                 daily,
                 rain,
                 extractSuitableSprayHours(hourly),
-                plantingDate
+                plantingDate,
+                t
             )
         }));
 
@@ -242,7 +248,7 @@ export const usePredictionEngine = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [t]);
 
   return { isLoading, error, generatePredictions };
 };
