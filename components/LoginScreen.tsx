@@ -4,10 +4,11 @@ import { LogoIcon, EyeIcon, EyeOffIcon } from './Icons';
 
 interface LoginScreenProps {
   onLogin: (user: string, pass: string) => boolean;
+  onLoginSuccess: () => void;
   loginError: string | null;
 }
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, loginError }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, onLoginSuccess, loginError }) => {
   const { t } = useTranslation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -40,8 +41,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin, loginError })
           localStorage.removeItem('username');
           localStorage.removeItem('password');
         }
+        onLoginSuccess();
+      } else {
+        setIsLoading(false);
       }
-      setIsLoading(false);
     }, 500);
   };
 

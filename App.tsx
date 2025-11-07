@@ -31,12 +31,15 @@ const App: React.FC = () => {
   const handleLogin = (user: string, pass: string): boolean => {
     if (user === 'admin' && pass === 'password') {
       setIsLoggedIn(true);
-      setCurrentView('form');
       setLoginError(null);
       return true;
     }
     setLoginError('loginErrorInvalid');
     return false;
+  };
+
+  const handleLoginSuccess = () => {
+    setCurrentView('form');
   };
 
   const handleLogout = () => {
@@ -73,7 +76,7 @@ const App: React.FC = () => {
 
   const renderContent = () => {
     if (!isLoggedIn) {
-        return <LoginScreen onLogin={handleLogin} loginError={loginError ? t(loginError) : null} />;
+        return <LoginScreen onLogin={handleLogin} onLoginSuccess={handleLoginSuccess} loginError={loginError ? t(loginError) : null} />;
     }
     
     if (isLoading) return <LoadingSpinner />;
