@@ -43,7 +43,6 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
     lon: localStorage.getItem('savedLon') || '48.7474'
   });
 
-
   useEffect(() => {
     const today = new Date();
     if (mode === 'forecast') {
@@ -63,79 +62,70 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
     );
   };
 
-  // Effect for map initialization - runs only ONCE.
+  // Effect to initialize map if container exists and doesn't have a map
   useLayoutEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) {
-      return;
+    // Guard against running if the container isn't in the DOM or if it already has a map.
+    if (mapContainerRef.current && !(mapContainerRef.current as any)._leaflet_id) {
+        const initialCoords = {
+            lat: parseFloat(coordsRef.current.lat),
+            lon: parseFloat(coordsRef.current.lon)
+        };
+        
+        const map = L.map(mapContainerRef.current, {
+            center: [initialCoords.lat, initialCoords.lon],
+            zoom: 7,
+            attributionControl: false,
+        });
+        mapRef.current = map;
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        L.control.attribution({position: 'bottomleft'}).addTo(map);
+
+        const marker = L.marker([initialCoords.lat, initialCoords.lon], { draggable: true }).addTo(map);
+        markerRef.current = marker;
+        
+        setTimeout(() => {
+          if (mapRef.current) {
+            mapRef.current.invalidateSize();
+          }
+        }, 100);
+
+        const updateCoordinates = (e: any) => {
+            const isClick = !!e.latlng;
+            const latlng = e.latlng || e.target.getLatLng();
+            const newLat = latlng.lat.toFixed(6);
+            const newLon = latlng.lng.toFixed(6);
+            
+            coordsRef.current = { lat: newLat, lon: newLon };
+            
+            localStorage.setItem('savedLat', newLat);
+            localStorage.setItem('savedLon', newLon);
+            
+            if (coordsDisplayRef.current) {
+                // This `t` is from the current render, so it's not stale.
+                coordsDisplayRef.current.textContent = t('mapCoordinates', { lat: latlng.lat.toFixed(4), lon: latlng.lng.toFixed(4) });
+            }
+            
+            if (isClick) {
+                markerRef.current.setLatLng(latlng);
+            }
+        };
+
+        map.on('click', updateCoordinates);
+        marker.on('dragend', updateCoordinates);
     }
+  }); // Runs after every render to ensure map is always initialized on the current container
 
-    const initialCoords = {
-        lat: parseFloat(coordsRef.current.lat),
-        lon: parseFloat(coordsRef.current.lon)
-    };
-    
-    const map = L.map(mapContainerRef.current, {
-        center: [initialCoords.lat, initialCoords.lon],
-        zoom: 7,
-        attributionControl: false,
-    });
-    mapRef.current = map;
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-    L.control.attribution({position: 'bottomleft'}).addTo(map);
-
-    const marker = L.marker([initialCoords.lat, initialCoords.lon], { draggable: true }).addTo(map);
-    markerRef.current = marker;
-    
-    // This is a crucial fix for a common Leaflet/React issue.
-    // Sometimes, the map container's dimensions are not fully calculated when
-    // useLayoutEffect runs, leading to a gray/partially rendered map.
-    // invalidateSize() tells Leaflet to re-check the container size and
-    // update itself. A brief timeout ensures this runs after the browser
-    // has had a chance to paint and finalize the layout.
-    setTimeout(() => {
-      if (mapRef.current) {
-        mapRef.current.invalidateSize();
-      }
-    }, 100);
-
-    const updateCoordinates = (e: any) => {
-        const isClick = !!e.latlng;
-        const latlng = e.latlng || e.target.getLatLng();
-        const newLat = latlng.lat.toFixed(6);
-        const newLon = latlng.lng.toFixed(6);
-        
-        // Update the ref immediately.
-        coordsRef.current = { lat: newLat, lon: newLon };
-        
-        // Save to localStorage directly.
-        localStorage.setItem('savedLat', newLat);
-        localStorage.setItem('savedLon', newLon);
-        
-        // Update the display text imperatively without causing a re-render.
-        if (coordsDisplayRef.current) {
-            // Note: The `t` function is from the initial render. It won't update on language change
-            // without a more complex effect structure. This is an acceptable trade-off to fix the map disappearing bug.
-            coordsDisplayRef.current.textContent = t('mapCoordinates', { lat: latlng.lat.toFixed(4), lon: latlng.lng.toFixed(4) });
-        }
-        
-        // For click events, we need to move the marker manually.
-        if (isClick) {
-            markerRef.current.setLatLng(latlng);
-        }
-    };
-
-    map.on('click', updateCoordinates);
-    marker.on('dragend', updateCoordinates);
-
+  // Effect to clean up the map instance when the component unmounts
+  useEffect(() => {
     return () => {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Empty dependency array is crucial to run only once and prevent re-initialization.
+  }, []); // Empty array ensures this runs only on unmount
+
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,8 +169,8 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
       <h2 className="text-3xl font-bold mb-8 text-center text-emerald-800">{t('formTitle')}</h2>
       <form onSubmit={handleSubmit} className="space-y-8">
         <FormSection title={t('locationLabel')}>
-          <div 
-            ref={mapContainerRef} 
+          <div
+            ref={mapContainerRef}
             className="h-64 w-full rounded-lg z-0 shadow-inner bg-slate-200"
           />
           <div 
