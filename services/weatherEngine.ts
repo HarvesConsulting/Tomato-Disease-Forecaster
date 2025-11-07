@@ -1,4 +1,4 @@
-import { format, differenceInDays, addDays, startOfToday, isBefore, parseISO } from 'date-fns';
+import { format, addDays, startOfToday, isBefore, parseISO } from 'date-fns';
 import type { DailyData, HourlyData, RainData } from '../types';
 
 const ARCHIVE_URL = 'https://archive-api.open-meteo.com/v1/archive';

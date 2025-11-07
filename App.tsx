@@ -12,11 +12,13 @@ import { WeatherPage } from './components/pages/WeatherPage';
 import { SummaryPage } from './components/pages/SummaryPage';
 import { IntegratedSystemPage } from './components/pages/IntegratedSystemPage';
 import { CardDetailPage } from './components/pages/CardDetailPage';
+import { DiseaseModelsPage } from './components/pages/DiseaseModelsPage';
 
-type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail';
+type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'diseaseModels';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('login');
+  const [sidebarReturnView, setSidebarReturnView] = useState<View>('form');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [results, setResults] = useState<PredictionResult | null>(null);
@@ -61,6 +63,11 @@ const App: React.FC = () => {
     setCurrentView(view);
   };
 
+  const handleSidebarNavigate = (view: View) => {
+    setCurrentView(view);
+    setSidebarOpen(false);
+  };
+
   const handleCardSelect = (cardData: SprayTreatment, index: number) => {
     if (results) {
         setSelectedCard({ ...cardData, index, hourlyData: results.hourlyData });
@@ -98,6 +105,8 @@ const App: React.FC = () => {
             return results && <SummaryPage result={results} onBack={() => handleNavigate('results')} />;
         case 'integrated':
             return results && <IntegratedSystemPage data={results.integratedSystem} onBack={() => handleNavigate('results')} />;
+        case 'diseaseModels':
+            return <DiseaseModelsPage onBack={() => setCurrentView(sidebarReturnView)} />;
         case 'cardDetail':
             return selectedCard && <CardDetailPage cardData={selectedCard} onBack={() => handleNavigate('results')} />;
         default:
@@ -141,7 +150,10 @@ const App: React.FC = () => {
                   <LogoutIcon className="h-6 w-6" />
                 </button>
                 <button
-                  onClick={() => setSidebarOpen(true)}
+                  onClick={() => {
+                      setSidebarReturnView(currentView);
+                      setSidebarOpen(true);
+                  }}
                   className="p-2 rounded-full text-slate-600 hover:bg-slate-200/70 hover:text-emerald-700 transition-colors"
                   aria-label={t('openMenu')}
                   title={t('openMenu')}
@@ -159,7 +171,7 @@ const App: React.FC = () => {
       <footer className="text-center py-4 text-slate-500 text-sm">
         <p>&copy; {new Date().getFullYear()} {t('headerTitle')}. {t('footerRights')}</p>
       </footer>
-      {isLoggedIn && <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} />}
+      {isLoggedIn && <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} onNavigate={handleSidebarNavigate} />}
     </div>
   );
 };

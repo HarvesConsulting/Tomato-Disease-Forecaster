@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PredictionInput } from '../types';
-import { format, addDays, parseISO } from 'date-fns';
+import { format, addDays, parseISO, differenceInDays } from 'date-fns';
 import { SparklesIcon, CheckIcon } from './Icons';
 
 // TypeScript declaration for the Leaflet global variable
@@ -24,10 +24,11 @@ const diseaseKeyMap: Record<string, string> = {
 export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) => {
   const { t } = useTranslation();
   
-  // State for form fields that MUST trigger re-renders (like mode switching)
+  // State for form fields that MUST trigger re-renders
   const [mode, setMode] = useState<'forecast' | 'archive'>('forecast');
   const [plantingDate, setPlantingDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [harvestDate, setHarvestDate] = useState(format(addDays(new Date(), 14), 'yyyy-MM-dd'));
+  const [forecastDays, setForecastDays] = useState(14);
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>(ALL_DISEASES);
   const [error, setError] = useState('');
   
@@ -46,13 +47,23 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
   useEffect(() => {
     const today = new Date();
     if (mode === 'forecast') {
+        const defaultForecastDays = 14;
+        setForecastDays(defaultForecastDays);
         setPlantingDate(format(today, 'yyyy-MM-dd'));
-        setHarvestDate(format(addDays(today, 14), 'yyyy-MM-dd'));
+        setHarvestDate(format(addDays(today, defaultForecastDays), 'yyyy-MM-dd'));
     } else { // 'archive'
         setPlantingDate(format(addDays(today, -14), 'yyyy-MM-dd'));
         setHarvestDate(format(today, 'yyyy-MM-dd'));
     }
   }, [mode]);
+
+  useEffect(() => {
+      if (mode === 'forecast') {
+          const today = new Date();
+          setPlantingDate(format(today, 'yyyy-MM-dd'));
+          setHarvestDate(format(addDays(today, forecastDays), 'yyyy-MM-dd'));
+      }
+  }, [forecastDays, mode]);
 
   const handleDiseaseToggle = (disease: string) => {
     setSelectedDiseases(prev =>
@@ -137,10 +148,20 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
       setError(t('errorFillFields'));
       return;
     }
-    if (new Date(plantingDate) >= new Date(harvestDate)) {
+
+    const startDate = parseISO(plantingDate);
+    const endDate = parseISO(harvestDate);
+
+    if (startDate >= endDate) {
         setError(t('errorDateOrder'));
         return;
     }
+
+    if (differenceInDays(endDate, startDate) > 365) {
+      setError(t('errorDateRangeTooLarge'));
+      return;
+    }
+
     if (selectedDiseases.length === 0) {
         setError(t('errorSelectDisease'));
         return;
@@ -201,10 +222,25 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         </FormSection>
 
         {mode === 'forecast' ? (
-            <div className="text-center p-3 bg-emerald-50 rounded-lg border border-emerald-200">
-                <p className="text-sm text-slate-700">{t('forecastPeriod')}</p>
-                <p className="font-semibold text-emerald-800">
-                    {format(parseISO(plantingDate), 'dd.MM.yyyy')} - {format(parseISO(harvestDate), 'dd.MM.yyyy')}
+            <div className="space-y-3">
+                 <label className="block text-sm font-medium text-slate-700 text-center">{t('forecastDurationLabel')}</label>
+                <div className="flex justify-center space-x-2 rounded-full bg-slate-200/70 p-1">
+                    {[5, 7, 10, 14].map(days => (
+                        <button
+                            key={days}
+                            type="button"
+                            onClick={() => setForecastDays(days)}
+                            className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${forecastDays === days ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
+                        >
+                            {days}
+                        </button>
+                    ))}
+                </div>
+                <p className="text-center text-sm text-slate-600">
+                    {t('resultsPeriod', { 
+                        start: format(parseISO(plantingDate), "dd.MM.yyyy"),
+                        end: format(parseISO(harvestDate), "dd.MM.yyyy")
+                    })}
                 </p>
             </div>
         ) : (

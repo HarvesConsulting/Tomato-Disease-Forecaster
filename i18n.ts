@@ -12,14 +12,16 @@ const resources = {
       locationLabel: '1. Виберіть місцезнаходження на карті',
       mapCoordinates: 'Обрані координати: {{lat}}, {{lon}}',
       periodLabel: '2. Виберіть період',
-      forecastButton: 'Прогноз на 14 днів',
+      forecastButton: 'Прогноз',
       archiveButton: 'Архів',
       forecastPeriod: 'Період прогнозу:',
+      forecastDurationLabel: 'Оберіть тривалість прогнозу',
       periodStartLabel: 'Початок періоду',
       periodEndLabel: 'Кінець періоду',
       diseaseSelectionLabel: '3. Обрані моделі хвороб',
       errorFillFields: 'Будь ласка, виберіть місце на карті та заповніть усі поля дат.',
       errorDateOrder: 'Початкова дата має бути раніше кінцевої дати.',
+      errorDateRangeTooLarge: 'Період аналізу не може перевищувати 365 днів.',
       errorSelectDisease: 'Будь ласка, оберіть хоча б одну хворобу для аналізу.',
       submitLoading: 'Обробка...',
       submitForecast: 'Створити прогноз',
@@ -101,6 +103,32 @@ const resources = {
       loginErrorInvalid: 'Неправильне ім\'я користувача або пароль.',
       rememberMeLabel: "Запам'ятати мене",
       backToResults: 'Назад до результатів',
+      backButton: "Назад",
+      sidebarDiseaseModels: "Моделі хвороб",
+      diseaseModelsTitle: "Опис моделей прогнозування хвороб",
+      modelFavorableHourDef: "Сприятлива година - це година, коли погодні умови сприяють розвитку інфекції. Умови:",
+      modelConditionTemp: "Температура",
+      modelConditionMoisture: "Вологість",
+      modelSharedMoisture: "Відносна вологість ≥ 90% або опади > 0 мм",
+      modelRiskDef: "День ризику - це день, коли накопичується достатня кількість сприятливих годин для початку зараження. Умови:",
+      modelFavorableHoursPerDay: "Сприятливих годин за добу",
+      modelTreatmentLogicTitle: "Логіка обробки",
+      modelLateBlightTitle: "Фітофтороз (Late Blight)",
+      modelLateBlightTemp: "13 - 26°C",
+      modelLateBlightRiskHours: "Сприятливих годин для фітофторозу",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTreatmentLogic": "Перша обробка рекомендується в перший день ризику (мінімум через 7 днів після посадки). Наступні обробки проводяться через 5 днів (якщо були сильні опади > 12.7 мм) або 7 днів, але тільки в наступний день ризику.",
+      modelGrayMoldTitle: "Сіра гниль (Gray Mold)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelGrayMoldTemp": "15 - 28°C",
+      modelAlternariaTitle: "Альтернаріоз (Alternaria)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelAlternariaTemp": "15 - 30°C",
+      modelBacteriosisTitle: "Бактеріоз (Bacteriosis)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisTemp": "20 - 32°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisRiskCondition": "Присутня хоча б 1 сприятлива година ТА (сильний дощ ≥ 3 мм АБО тривала роса ≥ 5 годин)",
     },
   },
   en: {
@@ -113,14 +141,16 @@ const resources = {
       locationLabel: '1. Select location on the map',
       mapCoordinates: 'Selected coordinates: {{lat}}, {{lon}}',
       periodLabel: '2. Select period',
-      forecastButton: '14-day Forecast',
+      forecastButton: 'Forecast',
       archiveButton: 'Archive',
       forecastPeriod: 'Forecast period:',
+      forecastDurationLabel: 'Select forecast duration',
       periodStartLabel: 'Start of period',
       periodEndLabel: 'End of period',
       diseaseSelectionLabel: '3. Select diseases to model',
       errorFillFields: 'Please select a location on the map and fill in all date fields.',
       errorDateOrder: 'The start date must be earlier than the end date.',
+      errorDateRangeTooLarge: 'The analysis period cannot exceed 365 days.',
       errorSelectDisease: 'Please select at least one disease to analyze.',
       submitLoading: 'Processing...',
       submitForecast: 'Create Forecast',
@@ -202,6 +232,47 @@ const resources = {
       loginErrorInvalid: 'Invalid username or password.',
       rememberMeLabel: 'Remember me',
       backToResults: 'Back to Results',
+      backButton: "Back",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "sidebarDiseaseModels": "Disease Models",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "diseaseModelsTitle": "Description of Disease Prediction Models",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelFavorableHourDef": "A favorable hour is an hour when weather conditions are conducive to infection development. Conditions:",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelConditionTemp": "Temperature",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelConditionMoisture": "Moisture",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelSharedMoisture": "Relative humidity ≥ 90% or precipitation > 0 mm",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelRiskDef": "A risk day is a day when enough favorable hours accumulate to initiate an infection. Conditions:",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelFavorableHoursPerDay": "Favorable hours per day",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelTreatmentLogicTitle": "Treatment Logic",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTitle": "Late Blight",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTemp": "13 - 26°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightRiskHours": "Favorable hours for late blight",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTreatmentLogic": "The first treatment is recommended on the first risk day (minimum 7 days after planting). Subsequent treatments are applied after 5 days (if heavy rain > 12.7 mm occurred) or 7 days, but only on the next risk day.",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelGrayMoldTitle": "Gray Mold",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelGrayMoldTemp": "15 - 28°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelAlternariaTitle": "Alternaria",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelAlternariaTemp": "15 - 30°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisTitle": "Bacteriosis",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisTemp": "20 - 32°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisRiskCondition": "At least 1 favorable hour is present AND (heavy rain ≥ 3 mm OR prolonged dew ≥ 5 hours)",
     },
   },
   az: {
@@ -214,14 +285,16 @@ const resources = {
       locationLabel: '1. Xəritədə yeri seçin',
       mapCoordinates: 'Seçilmiş koordinatlar: {{lat}}, {{lon}}',
       periodLabel: '2. Dövrü seçin',
-      forecastButton: '14 günlük Proqnoz',
+      forecastButton: 'Proqnoz',
       archiveButton: 'Arxiv',
       forecastPeriod: 'Proqnoz dövrü:',
+      forecastDurationLabel: 'Proqnoz müddətini seçin',
       periodStartLabel: 'Dövrün başlanğıcı',
       periodEndLabel: 'Dövrün sonu',
       diseaseSelectionLabel: '3. Modelləşdirmək üçün xəstəlikləri seçin',
       errorFillFields: 'Zəhmət olmasa, xəritədə bir yer seçin və bütün tarix sahələrini doldurun.',
       errorDateOrder: 'Başlanğıc tarixi bitmə tarixindən əvvəl olmalıdır.',
+      errorDateRangeTooLarge: 'Analiz dövrü 365 gündən çox ola bilməz.',
       errorSelectDisease: 'Zəhmət olmasa, təhlil etmək üçün ən azı bir xəstəlik seçin.',
       submitLoading: 'Emal olunur...',
       submitForecast: 'Proqnoz Yarat',
@@ -303,6 +376,47 @@ const resources = {
       loginErrorInvalid: 'Yanlış istifadəçi adı və ya parol.',
       rememberMeLabel: 'Məni yadda saxla',
       backToResults: 'Nəticələrə qayıt',
+      backButton: "Geri",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "sidebarDiseaseModels": "Xəstəlik Modelləri",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "diseaseModelsTitle": "Xəstəlik Proqnozlaşdırma Modellərinin Təsviri",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelFavorableHourDef": "Əlverişli saat, hava şəraitinin infeksiyanın inkişafı üçün əlverişli olduğu bir saatdır. Şərtlər:",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelConditionTemp": "Temperatur",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelConditionMoisture": "Rütubət",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelSharedMoisture": "Nisbi rütubət ≥ 90% və ya yağıntı > 0 mm",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelRiskDef": "Risk günü, infeksiyanın başlaması üçün kifayət qədər əlverişli saatların toplandığı bir gündür. Şərtlər:",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelFavorableHoursPerDay": "Gün ərzində əlverişli saatlar",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelTreatmentLogicTitle": "Müalicə Məntiqi",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTitle": "Fitoftoroz (Late Blight)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTemp": "13 - 26°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightRiskHours": "Fitoftoroz üçün əlverişli saatlar",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelLateBlightTreatmentLogic": "İlk müalicə ilk risk günündə (əkindən minimum 7 gün sonra) tövsiyə olunur. Sonrakı müalicələr 5 gündən (əgər güclü yağış > 12.7 mm olubsa) və ya 7 gündən sonra, lakin yalnız növbəti risk günündə tətbiq olunur.",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelGrayMoldTitle": "Boz Çürümə (Gray Mold)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelGrayMoldTemp": "15 - 28°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelAlternariaTitle": "Alternarioz (Alternaria)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelAlternariaTemp": "15 - 30°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisTitle": "Bakterioz (Bacteriosis)",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisTemp": "20 - 32°C",
+      // FIX: The key had a trailing quote, which is a syntax error. Quoted the key correctly.
+      "modelBacteriosisRiskCondition": "Ən azı 1 əlverişli saat mövcuddur VƏ (güclü yağış ≥ 3 mm VƏ YA uzun sürən şeh ≥ 5 saat)",
     },
   },
 };
