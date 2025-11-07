@@ -7,10 +7,10 @@ import { SortUpIcon, SortDownIcon } from './Icons';
 interface TreatmentTableProps {
   data: SprayTreatment[];
   title: string;
-  onCardClick: (item: SprayTreatment, index: number) => void;
+  onCardSelect: (item: SprayTreatment, index: number) => void;
 }
 
-export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onCardClick }) => {
+export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onCardSelect }) => {
   const { t } = useTranslation();
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
@@ -73,7 +73,7 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
                 <td className="px-6 py-4 text-sm text-slate-700 max-w-sm">{item.Препарат}</td>
                 <td className="px-4 py-4 whitespace-nowrap text-center text-sm font-medium">
                   <button
-                    onClick={() => onCardClick(item, index + 1)}
+                    onClick={() => onCardSelect(item, index + 1)}
                     className="text-indigo-600 hover:text-indigo-900 bg-indigo-100 hover:bg-indigo-200 px-4 py-1.5 rounded-full font-semibold transition-all duration-200 shadow-sm hover:shadow-md"
                     title={t('treatmentCardTitle')}
                   >
@@ -96,7 +96,7 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
                 <p className="font-bold text-lg text-slate-800">{item.Дата}</p>
               </div>
               <button
-                onClick={() => onCardClick(item, index + 1)}
+                onClick={() => onCardSelect(item, index + 1)}
                 className="text-indigo-600 bg-indigo-100 hover:bg-indigo-200 px-4 py-1.5 rounded-full text-sm font-semibold transition"
               >
                 {t('tableColCard')}

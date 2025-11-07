@@ -100,6 +100,7 @@ const resources = {
       logoutButtonLabel: 'Вийти',
       loginErrorInvalid: 'Неправильне ім\'я користувача або пароль.',
       rememberMeLabel: "Запам'ятати мене",
+      backToResults: 'Назад до результатів',
     },
   },
   en: {
@@ -200,6 +201,7 @@ const resources = {
       logoutButtonLabel: 'Logout',
       loginErrorInvalid: 'Invalid username or password.',
       rememberMeLabel: 'Remember me',
+      backToResults: 'Back to Results',
     },
   },
   az: {
@@ -300,6 +302,7 @@ const resources = {
       logoutButtonLabel: 'Çıxış',
       loginErrorInvalid: 'Yanlış istifadəçi adı və ya parol.',
       rememberMeLabel: 'Məni yadda saxla',
+      backToResults: 'Nəticələrə qayıt',
     },
   },
 };

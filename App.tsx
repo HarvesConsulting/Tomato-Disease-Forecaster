@@ -4,23 +4,31 @@ import { InputForm } from './components/InputForm';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { LoadingSpinner } from './components/LoadingSpinner';
 import { usePredictionEngine } from './hooks/usePredictionEngine';
-import type { PredictionInput, PredictionResult } from './types';
+import type { PredictionInput, PredictionResult, SprayTreatment } from './types';
 import { LogoIcon, MenuIcon, LogoutIcon } from './components/Icons';
 import { Sidebar } from './components/Sidebar';
 import { LoginScreen } from './components/LoginScreen';
+import { WeatherPage } from './components/pages/WeatherPage';
+import { SummaryPage } from './components/pages/SummaryPage';
+import { IntegratedSystemPage } from './components/pages/IntegratedSystemPage';
+import { CardDetailPage } from './components/pages/CardDetailPage';
+
+type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail';
 
 const App: React.FC = () => {
+  const [currentView, setCurrentView] = useState<View>('login');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [results, setResults] = useState<PredictionResult | null>(null);
   const { isLoading, error, generatePredictions } = usePredictionEngine();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedCard, setSelectedCard] = useState<(SprayTreatment & {index: number, hourlyData?: any}) | null>(null);
   const { t, i18n } = useTranslation();
 
   const handleLogin = (user: string, pass: string): boolean => {
-    // Simple hardcoded authentication for demonstration
     if (user === 'admin' && pass === 'password') {
       setIsLoggedIn(true);
+      setCurrentView('form');
       setLoginError(null);
       return true;
     }
@@ -30,6 +38,7 @@ const App: React.FC = () => {
 
   const handleLogout = () => {
     setIsLoggedIn(false);
+    setCurrentView('login');
     setResults(null);
     setSidebarOpen(false);
   };
@@ -39,12 +48,63 @@ const App: React.FC = () => {
     const predictionData = await generatePredictions(inputs);
     if (predictionData) {
       setResults(predictionData);
+      setCurrentView('results');
     }
   }, [generatePredictions]);
 
   const handleRestart = () => {
     setResults(null);
+    setCurrentView('form');
   };
+
+  const handleNavigate = (view: View) => {
+    setCurrentView(view);
+  };
+
+  const handleCardSelect = (cardData: SprayTreatment, index: number) => {
+    if (results) {
+        setSelectedCard({ ...cardData, index, hourlyData: results.hourlyData });
+        setCurrentView('cardDetail');
+    }
+  };
+
+  const renderContent = () => {
+    if (!isLoggedIn) {
+        return <LoginScreen onLogin={handleLogin} loginError={loginError ? t(loginError) : null} />;
+    }
+    
+    if (isLoading) return <LoadingSpinner />;
+
+    if (error) {
+        return (
+          <div className="max-w-3xl mx-auto">
+            <InputForm onGenerate={handleGenerate} isLoading={isLoading} />
+            <div className="mt-6 p-4 bg-red-100 border-l-4 border-red-500 text-red-800 rounded-r-lg shadow-md">
+                <p className="font-bold">{t('errorTitle')}</p>
+                <p>{t(error)}</p>
+            </div>
+          </div>
+        )
+    }
+
+    switch(currentView) {
+        case 'form':
+            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
+        case 'results':
+            return results && <ResultsDisplay result={results} onRestart={handleRestart} onNavigate={handleNavigate} onCardSelect={handleCardSelect} />;
+        case 'weather':
+            return results && <WeatherPage hourlyData={results.hourlyData} onBack={() => handleNavigate('results')} />;
+        case 'summary':
+            return results && <SummaryPage result={results} onBack={() => handleNavigate('results')} />;
+        case 'integrated':
+            return results && <IntegratedSystemPage data={results.integratedSystem} onBack={() => handleNavigate('results')} />;
+        case 'cardDetail':
+            return selectedCard && <CardDetailPage cardData={selectedCard} onBack={() => handleNavigate('results')} />;
+        default:
+            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
+    }
+  }
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-stone-50 to-emerald-100 font-sans text-slate-800 flex flex-col">
@@ -94,22 +154,7 @@ const App: React.FC = () => {
         </div>
       </header>
       <main className="container mx-auto p-4 md:p-8 flex-grow">
-        {!isLoggedIn ? (
-          <LoginScreen onLogin={handleLogin} loginError={loginError ? t(loginError) : null} />
-        ) : !results ? (
-          <div className="max-w-3xl mx-auto">
-            <InputForm onGenerate={handleGenerate} isLoading={isLoading} />
-            {isLoading && <LoadingSpinner />}
-            {error && (
-              <div className="mt-6 p-4 bg-red-100 border-l-4 border-red-500 text-red-800 rounded-r-lg shadow-md">
-                <p className="font-bold">{t('errorTitle')}</p>
-                <p>{t(error)}</p>
-              </div>
-            )}
-          </div>
-        ) : (
-          <ResultsDisplay result={results} onRestart={handleRestart} />
-        )}
+        {renderContent()}
       </main>
       <footer className="text-center py-4 text-slate-500 text-sm">
         <p>&copy; {new Date().getFullYear()} {t('headerTitle')}. {t('footerRights')}</p>

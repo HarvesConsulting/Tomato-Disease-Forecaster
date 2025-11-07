@@ -3,15 +3,13 @@ import { useTranslation } from 'react-i18next';
 import type { PredictionResult, SprayTreatment } from '../types';
 import { format, parseISO } from 'date-fns';
 import { TreatmentTable } from './TreatmentTable';
-import { IntegratedTableView } from './IntegratedTableView';
-import { CardModal } from './modals/CardModal';
-import { WeatherModal } from './modals/WeatherModal';
-import { SummaryModal } from './modals/SummaryModal';
 import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TableIcon, TxtFileIcon, UpArrowIcon, SparklesIcon } from './Icons';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
   onRestart: () => void;
+  onNavigate: (view: 'weather' | 'summary' | 'integrated') => void;
+  onCardSelect: (cardData: SprayTreatment, index: number) => void;
 }
 
 const diseaseKeyMap: Record<string, string> = {
@@ -21,22 +19,11 @@ const diseaseKeyMap: Record<string, string> = {
     'Бактеріоз': 'diseaseBacteriosis',
 };
 
-export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestart }) => {
+export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestart, onNavigate, onCardSelect }) => {
   const { t } = useTranslation();
   const [showInfo, setShowInfo] = useState(false);
-  const [selectedCard, setSelectedCard] = useState<(SprayTreatment & {index: number, hourlyData?: any}) | null>(null);
   
-  const [isCardModalOpen, setCardModalOpen] = useState(false);
-  const [isWeatherModalOpen, setWeatherModalOpen] = useState(false);
-  const [isSummaryModalOpen, setSummaryModalOpen] = useState(false);
-  const [isIntegratedModalOpen, setIntegratedModalOpen] = useState(false);
-
   const topRef = useRef<HTMLDivElement>(null);
-
-  const handleCardClick = (cardData: SprayTreatment, index: number) => {
-    setSelectedCard({ ...cardData, index, hourlyData: result.hourlyData });
-    setCardModalOpen(true);
-  };
   
   const handleExportTxt = () => {
     let content = `${t('integratedSystemTitle')}\n\n`;
@@ -89,9 +76,9 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
         <div className="flex flex-wrap items-center gap-3">
             <button onClick={onRestart} className="flex items-center gap-2 text-sm font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-full transition shadow-sm"><RestartIcon className="w-4 h-4" /> {t('restartButton')}</button>
             <div className="flex-grow"></div>
-            <button onClick={() => setWeatherModalOpen(true)} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
-            <button onClick={() => setSummaryModalOpen(true)} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
-            <button onClick={() => setIntegratedModalOpen(true)} className="flex items-center justify-center h-10 w-10 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-full transition shadow-sm" title={t('integratedSystemButton')}><TableIcon className="w-5 h-5" /></button>
+            <button onClick={() => onNavigate('weather')} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
+            <button onClick={() => onNavigate('summary')} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
+            <button onClick={() => onNavigate('integrated')} className="flex items-center justify-center h-10 w-10 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-full transition shadow-sm" title={t('integratedSystemButton')}><TableIcon className="w-5 h-5" /></button>
         </div>
       </div>
 
@@ -103,9 +90,9 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
         </div>
       ) : (
         <div className="space-y-12">
-            <TreatmentTable title={t('lateBlightProtection')} data={result.lateBlight} onCardClick={handleCardClick} />
+            <TreatmentTable title={t('lateBlightProtection')} data={result.lateBlight} onCardSelect={onCardSelect} />
             {result.otherDiseases.map(({ name, entries }) => (
-                <TreatmentTable key={name} title={t('protectionAgainst', { diseaseName: t(diseaseKeyMap[name] || name) })} data={entries} onCardClick={handleCardClick} />
+                <TreatmentTable key={name} title={t('protectionAgainst', { diseaseName: t(diseaseKeyMap[name] || name) })} data={entries} onCardSelect={onCardSelect} />
             ))}
         </div>
       )}
@@ -114,11 +101,6 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
             <button onClick={handleExportTxt} className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 text-white font-semibold px-5 py-2 rounded-lg transition shadow-md"><TxtFileIcon className="w-5 h-5"/> {t('saveTxtButton')}</button>
             <button onClick={() => topRef.current?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition shadow-sm"><UpArrowIcon className="w-5 h-5"/> {t('scrollTopButton')}</button>
       </div>
-
-      <CardModal isOpen={isCardModalOpen} onClose={() => setCardModalOpen(false)} cardData={selectedCard} />
-      <WeatherModal isOpen={isWeatherModalOpen} onClose={() => setWeatherModalOpen(false)} hourlyData={result.hourlyData} />
-      <SummaryModal isOpen={isSummaryModalOpen} onClose={() => setSummaryModalOpen(false)} result={result} />
-      <IntegratedTableView data={result.integratedSystem} isOpen={isIntegratedModalOpen} onClose={() => setIntegratedModalOpen(false)} />
     </div>
   );
 };
