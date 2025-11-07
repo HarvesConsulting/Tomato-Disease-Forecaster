@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import type { PredictionResult, SprayTreatment } from '../types';
 import { format, parseISO } from 'date-fns';
 import { TreatmentTable } from './TreatmentTable';
-import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TableIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, CalendarIcon } from './Icons';
+import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TableIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon } from './Icons';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
   onRestart: () => void;
-  onNavigate: (view: 'weather' | 'summary' | 'integrated' | 'riskCalendar') => void;
+  onNavigate: (view: 'weather' | 'summary' | 'integrated' | 'riskGraph') => void;
   onCardSelect: (cardData: SprayTreatment, index: number) => void;
 }
 
@@ -77,7 +77,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
             <button onClick={onRestart} className="flex items-center gap-2 text-sm font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-full transition shadow-sm"><RestartIcon className="w-4 h-4" /> {t('restartButton')}</button>
             <div className="flex-grow"></div>
             <button onClick={() => onNavigate('weather')} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
-            <button onClick={() => onNavigate('riskCalendar')} className="flex items-center justify-center h-10 w-10 bg-orange-100 hover:bg-orange-200 text-orange-800 rounded-full transition shadow-sm" title={t('riskCalendarButton')}><CalendarIcon className="w-5 h-5" /></button>
+            <button onClick={() => onNavigate('riskGraph')} className="flex items-center justify-center h-10 w-10 bg-orange-100 hover:bg-orange-200 text-orange-800 rounded-full transition shadow-sm" title={t('riskGraphButton')}><ChartIcon className="w-5 h-5" /></button>
             <button onClick={() => onNavigate('summary')} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
             <button onClick={() => onNavigate('integrated')} className="flex items-center justify-center h-10 w-10 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-full transition shadow-sm" title={t('integratedSystemButton')}><TableIcon className="w-5 h-5" /></button>
         </div>

@@ -219,14 +219,14 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
                 <button
                     type="button"
                     onClick={() => setMode('forecast')}
-                    className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${mode === 'forecast' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
+                    className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${mode === 'forecast' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-600 hover:bg-white/50'}`}
                 >
                     {t('forecastButton')}
                 </button>
                 <button
                     type="button"
                     onClick={() => setMode('archive')}
-                    className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${mode === 'archive' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
+                    className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${mode === 'archive' ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-600 hover:bg-white/50'}`}
                 >
                     {t('archiveButton')}
                 </button>
@@ -253,7 +253,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
                                 key={days}
                                 type="button"
                                 onClick={() => setForecastDays(days)}
-                                className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${forecastDays === days ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
+                                className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${forecastDays === days ? 'bg-emerald-600 text-white shadow-md' : 'text-slate-600 hover:bg-white/50'}`}
                             >
                                 {days}
                             </button>

@@ -13,9 +13,9 @@ import { SummaryPage } from './components/pages/SummaryPage';
 import { IntegratedSystemPage } from './components/pages/IntegratedSystemPage';
 import { CardDetailPage } from './components/pages/CardDetailPage';
 import { DiseaseModelsPage } from './components/pages/DiseaseModelsPage';
-import { RiskCalendarPage } from './components/pages/RiskCalendarPage';
+import { RiskGraphPage } from './components/pages/RiskCalendarPage';
 
-type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskCalendar';
+type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph';
 
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('login');
@@ -102,8 +102,8 @@ const App: React.FC = () => {
             return results && <IntegratedSystemPage data={results.integratedSystem} onBack={() => handleNavigate('results')} />;
         case 'cardDetail':
             return selectedCard && <CardDetailPage cardData={selectedCard} onBack={() => handleNavigate('results')} />;
-        case 'riskCalendar':
-            return results && <RiskCalendarPage allRiskDays={results.allRiskDays} onBack={() => handleNavigate('results')} />;
+        case 'riskGraph':
+            return results && <RiskGraphPage result={results} onBack={() => handleNavigate('results')} />;
         default:
             return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
     }
