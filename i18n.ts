@@ -17,7 +17,7 @@ const resources = {
       forecastPeriod: 'Період прогнозу:',
       periodStartLabel: 'Початок періоду',
       periodEndLabel: 'Кінець періоду',
-      diseaseSelectionLabel: '3. Оберіть хвороби для моделювання',
+      diseaseSelectionLabel: '3. Обрані моделі хвороб',
       errorFillFields: 'Будь ласка, виберіть місце на карті та заповніть усі поля дат.',
       errorDateOrder: 'Початкова дата має бути раніше кінцевої дати.',
       errorSelectDisease: 'Будь ласка, оберіть хоча б одну хворобу для аналізу.',

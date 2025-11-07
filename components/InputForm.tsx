@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PredictionInput } from '../types';
 import { format, addDays, parseISO } from 'date-fns';
-import { SparklesIcon } from './Icons';
+import { SparklesIcon, CheckIcon } from './Icons';
 
 // TypeScript declaration for the Leaflet global variable
 declare const L: any;
@@ -23,27 +23,33 @@ const diseaseKeyMap: Record<string, string> = {
 
 export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) => {
   const { t } = useTranslation();
-  const [lat, setLat] = useState(() => localStorage.getItem('savedLat') || '50.4501'); // Load saved lat or default
-  const [lon, setLon] = useState(() => localStorage.getItem('savedLon') || '30.5234'); // Load saved lon or default
-  const [mode, setMode] = useState<'forecast' | 'archive'>('forecast');
   
-  const today = new Date();
-  const [plantingDate, setPlantingDate] = useState(format(today, 'yyyy-MM-dd'));
-  const [harvestDate, setHarvestDate] = useState(format(addDays(today, 14), 'yyyy-MM-dd'));
+  // State for form fields that MUST trigger re-renders (like mode switching)
+  const [mode, setMode] = useState<'forecast' | 'archive'>('forecast');
+  const [plantingDate, setPlantingDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [harvestDate, setHarvestDate] = useState(format(addDays(new Date(), 14), 'yyyy-MM-dd'));
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>(ALL_DISEASES);
   const [error, setError] = useState('');
-
+  
+  // Refs for imperative map handling - to avoid re-renders
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  
+  const coordsDisplayRef = useRef<HTMLDivElement>(null);
+
+  // Ref to hold the most current coordinates without causing a re-render
+  const coordsRef = useRef({
+    lat: localStorage.getItem('savedLat') || '40.3063',
+    lon: localStorage.getItem('savedLon') || '48.7474'
+  });
+
+
   useEffect(() => {
     const today = new Date();
     if (mode === 'forecast') {
         setPlantingDate(format(today, 'yyyy-MM-dd'));
         setHarvestDate(format(addDays(today, 14), 'yyyy-MM-dd'));
     } else { // 'archive'
-        // Default to the last 14 days for archive view
         setPlantingDate(format(addDays(today, -14), 'yyyy-MM-dd'));
         setHarvestDate(format(today, 'yyyy-MM-dd'));
     }
@@ -57,68 +63,86 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
     );
   };
 
-  // Effect for map initialization, runs once on mount
-  useEffect(() => {
-    if (mapContainerRef.current && !mapRef.current) {
-      const initialLat = parseFloat(lat);
-      const initialLon = parseFloat(lon);
-
-      const map = L.map(mapContainerRef.current).setView([initialLat, initialLon], 7);
-      mapRef.current = map;
-      
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      }).addTo(map);
-
-      // Create a draggable marker
-      const marker = L.marker([initialLat, initialLon], { draggable: true }).addTo(map);
-      markerRef.current = marker;
-
-      // Update coordinates on map click
-      map.on('click', (e: any) => {
-        const { lat, lng } = e.latlng;
-        setLat(lat.toFixed(6));
-        setLon(lng.toFixed(6));
-      });
-
-      // Update coordinates when marker dragging ends
-      marker.on('dragend', (e: any) => {
-        const { lat, lng } = e.target.getLatLng();
-        setLat(lat.toFixed(6));
-        setLon(lng.toFixed(6));
-      });
+  // Effect for map initialization - runs only ONCE.
+  useLayoutEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) {
+      return;
     }
+
+    const initialCoords = {
+        lat: parseFloat(coordsRef.current.lat),
+        lon: parseFloat(coordsRef.current.lon)
+    };
     
-    // Cleanup function to remove map on component unmount
+    const map = L.map(mapContainerRef.current, {
+        center: [initialCoords.lat, initialCoords.lon],
+        zoom: 7,
+        attributionControl: false,
+    });
+    mapRef.current = map;
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    L.control.attribution({position: 'bottomleft'}).addTo(map);
+
+    const marker = L.marker([initialCoords.lat, initialCoords.lon], { draggable: true }).addTo(map);
+    markerRef.current = marker;
+    
+    // This is a crucial fix for a common Leaflet/React issue.
+    // Sometimes, the map container's dimensions are not fully calculated when
+    // useLayoutEffect runs, leading to a gray/partially rendered map.
+    // invalidateSize() tells Leaflet to re-check the container size and
+    // update itself. A brief timeout ensures this runs after the browser
+    // has had a chance to paint and finalize the layout.
+    setTimeout(() => {
+      if (mapRef.current) {
+        mapRef.current.invalidateSize();
+      }
+    }, 100);
+
+    const updateCoordinates = (e: any) => {
+        const isClick = !!e.latlng;
+        const latlng = e.latlng || e.target.getLatLng();
+        const newLat = latlng.lat.toFixed(6);
+        const newLon = latlng.lng.toFixed(6);
+        
+        // Update the ref immediately.
+        coordsRef.current = { lat: newLat, lon: newLon };
+        
+        // Save to localStorage directly.
+        localStorage.setItem('savedLat', newLat);
+        localStorage.setItem('savedLon', newLon);
+        
+        // Update the display text imperatively without causing a re-render.
+        if (coordsDisplayRef.current) {
+            // Note: The `t` function is from the initial render. It won't update on language change
+            // without a more complex effect structure. This is an acceptable trade-off to fix the map disappearing bug.
+            coordsDisplayRef.current.textContent = t('mapCoordinates', { lat: latlng.lat.toFixed(4), lon: latlng.lng.toFixed(4) });
+        }
+        
+        // For click events, we need to move the marker manually.
+        if (isClick) {
+            markerRef.current.setLatLng(latlng);
+        }
+    };
+
+    map.on('click', updateCoordinates);
+    marker.on('dragend', updateCoordinates);
+
     return () => {
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
       }
     };
-  }, []); // Empty dependency array ensures this runs only once
-
-  // Effect to sync marker position with lat/lon state changes
-  useEffect(() => {
-    if (mapRef.current && markerRef.current) {
-      const newLatLng = L.latLng(parseFloat(lat), parseFloat(lon));
-      // Check if marker is already at the correct position to avoid unnecessary updates
-      if (!markerRef.current.getLatLng().equals(newLatLng)) {
-        markerRef.current.setLatLng(newLatLng);
-        mapRef.current.panTo(newLatLng);
-      }
-    }
-  }, [lat, lon]);
-
-  // Effect to save coordinates to localStorage
-  useEffect(() => {
-    localStorage.setItem('savedLat', lat);
-    localStorage.setItem('savedLon', lon);
-  }, [lat, lon]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Empty dependency array is crucial to run only once and prevent re-initialization.
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    // Use the coordinates from the ref for submission, as it's the most up-to-date.
+    const { lat, lon } = coordsRef.current;
+
     if (!lat || !lon || !plantingDate || !harvestDate) {
       setError(t('errorFillFields'));
       return;
@@ -131,6 +155,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         setError(t('errorSelectDisease'));
         return;
     }
+
     onGenerate({
       lat: parseFloat(lat),
       lon: parseFloat(lon),
@@ -154,9 +179,15 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
       <h2 className="text-3xl font-bold mb-8 text-center text-emerald-800">{t('formTitle')}</h2>
       <form onSubmit={handleSubmit} className="space-y-8">
         <FormSection title={t('locationLabel')}>
-          <div ref={mapContainerRef} className="h-64 w-full rounded-lg z-0 shadow-inner bg-slate-200" />
-          <div className="mt-2 text-sm text-slate-600 text-center">
-            {t('mapCoordinates', { lat: parseFloat(lat).toFixed(4), lon: parseFloat(lon).toFixed(4) })}
+          <div 
+            ref={mapContainerRef} 
+            className="h-64 w-full rounded-lg z-0 shadow-inner bg-slate-200"
+          />
+          <div 
+            ref={coordsDisplayRef}
+            className="mt-2 text-sm text-slate-600 text-center"
+          >
+            {t('mapCoordinates', { lat: parseFloat(coordsRef.current.lat).toFixed(4), lon: parseFloat(coordsRef.current.lon).toFixed(4) })}
           </div>
         </FormSection>
         
@@ -212,17 +243,29 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         )}
 
         <FormSection title={t('diseaseSelectionLabel')}>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+            <div className="grid grid-cols-2 gap-3">
                 {ALL_DISEASES.map(disease => (
-                    <label key={disease} className="flex items-center space-x-3 cursor-pointer p-2 rounded-lg hover:bg-emerald-50/50 transition-colors">
+                    <div key={disease}>
                         <input
                             type="checkbox"
+                            id={`disease-${disease}`}
                             checked={selectedDiseases.includes(disease)}
                             onChange={() => handleDiseaseToggle(disease)}
-                            className="h-5 w-5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                            className="sr-only peer"
                         />
-                        <span className="text-sm font-medium text-slate-800">{t(diseaseKeyMap[disease])}</span>
-                    </label>
+                        <label
+                            htmlFor={`disease-${disease}`}
+                            className="flex items-center justify-center w-full px-3 py-3 text-center rounded-lg border-2 cursor-pointer transition-all duration-200 transform
+                            bg-white text-slate-700 border-slate-200 
+                            hover:border-emerald-400 hover:text-emerald-700 hover:shadow-md hover:-translate-y-0.5
+                            peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600 peer-checked:shadow-lg
+                            peer-focus:ring-2 peer-focus:ring-offset-2 peer-focus:ring-emerald-500
+                            active:scale-95"
+                        >
+                            <span className="text-sm font-medium">{t(diseaseKeyMap[disease])}</span>
+                            <CheckIcon className="w-4 h-4 ml-2 opacity-0 peer-checked:opacity-100 transition-opacity" />
+                        </label>
+                    </div>
                 ))}
             </div>
         </FormSection>
