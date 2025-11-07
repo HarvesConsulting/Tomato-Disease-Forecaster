@@ -125,7 +125,7 @@ export const usePredictionEngine = () => {
       // --- Models ---
       
       // 1. Late Blight (Main Model) - Process only if selected
-      const lateBlightTreatments = inputs.selectedDiseases.includes('Фітофтороз') 
+      const lateBlightTreatments = inputs.selectedDiseases.includes('Phytophthora infestans') 
         ? generateSprayTreatments(
             computeMultiSpraySchedule(daily, rain, plantingDate, inputs.mode, lastApplicationDate),
             rotationLateBlight,
@@ -146,27 +146,27 @@ export const usePredictionEngine = () => {
       const diseaseRiskDays: Record<string, number> = {};
       const allRiskDays: { diseaseName: string; riskDays: RiskDay[] }[] = [];
 
-      if (inputs.selectedDiseases.includes('Фітофтороз')) {
-        diseaseRiskDays['Фітофтороз'] = lateBlightRisks.length;
-        allRiskDays.push({ diseaseName: 'Фітофтороз', riskDays: lateBlightRisks });
+      if (inputs.selectedDiseases.includes('Phytophthora infestans')) {
+        diseaseRiskDays['Phytophthora infestans'] = lateBlightRisks.length;
+        allRiskDays.push({ diseaseName: 'Phytophthora infestans', riskDays: lateBlightRisks });
       }
-      if (inputs.selectedDiseases.includes('Сіра гниль')) {
-        diseaseRiskDays['Сіра гниль'] = grayMoldRisks.length;
-        allRiskDays.push({ diseaseName: 'Сіра гниль', riskDays: grayMoldRisks });
+      if (inputs.selectedDiseases.includes('Botrytis cinerea')) {
+        diseaseRiskDays['Botrytis cinerea'] = grayMoldRisks.length;
+        allRiskDays.push({ diseaseName: 'Botrytis cinerea', riskDays: grayMoldRisks });
       }
-      if (inputs.selectedDiseases.includes('Альтернаріоз')) {
-        diseaseRiskDays['Альтернаріоз'] = alternariaRisks.length;
-        allRiskDays.push({ diseaseName: 'Альтернаріоз', riskDays: alternariaRisks });
+      if (inputs.selectedDiseases.includes('Alternaria solani')) {
+        diseaseRiskDays['Alternaria solani'] = alternariaRisks.length;
+        allRiskDays.push({ diseaseName: 'Alternaria solani', riskDays: alternariaRisks });
       }
-      if (inputs.selectedDiseases.includes('Бактеріоз')) {
-        diseaseRiskDays['Бактеріоз'] = bacteriosisRisks.length;
-        allRiskDays.push({ diseaseName: 'Бактеріоз', riskDays: bacteriosisRisks });
+      if (inputs.selectedDiseases.includes('Xanthomonas campestris')) {
+        diseaseRiskDays['Xanthomonas campestris'] = bacteriosisRisks.length;
+        allRiskDays.push({ diseaseName: 'Xanthomonas campestris', riskDays: bacteriosisRisks });
       }
 
       const otherDiseasesConfig = [
-          { name: "Сіра гниль", riskDates: grayMoldRisks.map(r => r.date), rotation: rotationGrayMold },
-          { name: "Альтернаріоз", riskDates: alternariaRisks.map(r => r.date), rotation: rotationAlternaria },
-          { name: "Бактеріоз", riskDates: bacteriosisRisks.map(r => r.date), rotation: rotationBacteriosis },
+          { name: "Botrytis cinerea", riskDates: grayMoldRisks.map(r => r.date), rotation: rotationGrayMold },
+          { name: "Alternaria solani", riskDates: alternariaRisks.map(r => r.date), rotation: rotationAlternaria },
+          { name: "Xanthomonas campestris", riskDates: bacteriosisRisks.map(r => r.date), rotation: rotationBacteriosis },
       ];
 
       const otherDiseasesTreatments = otherDiseasesConfig
@@ -185,7 +185,7 @@ export const usePredictionEngine = () => {
 
       // --- Integrated System ---
       const allTreatments: (SprayTreatment & { disease: string })[] = [];
-      lateBlightTreatments.forEach(t => allTreatments.push({...t, disease: 'Фітофтороз'}));
+      lateBlightTreatments.forEach(t => allTreatments.push({...t, disease: 'Phytophthora infestans'}));
       otherDiseasesTreatments.forEach(group => {
           group.entries.forEach(t => allTreatments.push({...t, disease: group.name}));
       });

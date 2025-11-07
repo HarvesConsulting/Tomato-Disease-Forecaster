@@ -10,24 +10,24 @@ interface RiskGraphPageProps {
 }
 
 const diseaseKeyMap: Record<string, string> = {
-    'Фітофтороз': 'diseaseLateBlight',
-    'Сіра гниль': 'diseaseGrayMold',
-    'Альтернаріоз': 'diseaseAlternaria',
-    'Бактеріоз': 'diseaseBacteriosis',
+    'Phytophthora infestans': 'diseaseLateBlight',
+    'Botrytis cinerea': 'diseaseGrayMold',
+    'Alternaria solani': 'diseaseAlternaria',
+    'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
 const diseaseHexColorMap: Record<string, string> = {
-    'Фітофтороз': '#EF4444', // red-500
-    'Сіра гниль': '#8B5CF6', // purple-500
-    'Альтернаріоз': '#10B981', // emerald-500
-    'Бактеріоз': '#3B82F6', // blue-500
+    'Phytophthora infestans': '#EF4444', // red-500
+    'Botrytis cinerea': '#8B5CF6', // purple-500
+    'Alternaria solani': '#10B981', // emerald-500
+    'Xanthomonas campestris': '#3B82F6', // blue-500
 };
 
 const diseaseDataKeyMap: Record<string, keyof DailyData> = {
-    'Фітофтороз': 'condHours',
-    'Сіра гниль': 'grayMoldFavorableHours',
-    'Альтернаріоз': 'alternariaFavorableHours',
-    'Бактеріоз': 'bacteriosisFavorableHours',
+    'Phytophthora infestans': 'condHours',
+    'Botrytis cinerea': 'grayMoldFavorableHours',
+    'Alternaria solani': 'alternariaFavorableHours',
+    'Xanthomonas campestris': 'bacteriosisFavorableHours',
 };
 
 export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) => {

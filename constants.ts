@@ -1,4 +1,4 @@
-
+import type React from 'react';
 
 export const productInfo: Record<string, string> = {
   // Late Blight
@@ -66,7 +66,7 @@ export const rotationBacteriosis = [
 ];
 
 export const diseaseRotationMap: Record<string, string[]> = {
-  "Сіра гниль": rotationGrayMold,
-  "Альтернаріоз": rotationAlternaria,
-  "Бактеріоз": rotationBacteriosis,
+  "Botrytis cinerea": rotationGrayMold,
+  "Alternaria solani": rotationAlternaria,
+  "Xanthomonas campestris": rotationBacteriosis,
 };

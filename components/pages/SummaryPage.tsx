@@ -9,10 +9,10 @@ interface SummaryPageProps {
 }
 
 const diseaseKeyMap: Record<string, string> = {
-    'Фітофтороз': 'diseaseLateBlight',
-    'Сіра гниль': 'diseaseGrayMold',
-    'Альтернаріоз': 'diseaseAlternaria',
-    'Бактеріоз': 'diseaseBacteriosis',
+    'Phytophthora infestans': 'diseaseLateBlight',
+    'Botrytis cinerea': 'diseaseGrayMold',
+    'Alternaria solani': 'diseaseAlternaria',
+    'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
 export const SummaryPage: React.FC<SummaryPageProps> = ({ onBack, result }) => {

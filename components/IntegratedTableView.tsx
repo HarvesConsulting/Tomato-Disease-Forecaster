@@ -5,10 +5,10 @@ import { parse } from 'date-fns';
 import { CloseIcon, TxtFileIcon, SortUpIcon, SortDownIcon } from './Icons';
 
 const diseaseKeyMap: Record<string, string> = {
-    'Фітофтороз': 'diseaseLateBlight',
-    'Сіра гниль': 'diseaseGrayMold',
-    'Альтернаріоз': 'diseaseAlternaria',
-    'Бактеріоз': 'diseaseBacteriosis',
+    'Phytophthora infestans': 'diseaseLateBlight',
+    'Botrytis cinerea': 'diseaseGrayMold',
+    'Alternaria solani': 'diseaseAlternaria',
+    'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
 interface IntegratedTableViewProps {

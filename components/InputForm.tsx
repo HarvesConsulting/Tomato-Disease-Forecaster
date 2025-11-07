@@ -12,12 +12,17 @@ interface InputFormProps {
   isLoading: boolean;
 }
 
-const ALL_DISEASES = ['Фітофтороз', 'Сіра гниль', 'Альтернаріоз', 'Бактеріоз'];
+const ALL_DISEASES = [
+    'Phytophthora infestans', 
+    'Botrytis cinerea', 
+    'Alternaria solani', 
+    'Xanthomonas campestris'
+];
 const diseaseKeyMap: Record<string, string> = {
-    'Фітофтороз': 'diseaseLateBlight',
-    'Сіра гниль': 'diseaseGrayMold',
-    'Альтернаріоз': 'diseaseAlternaria',
-    'Бактеріоз': 'diseaseBacteriosis',
+    'Phytophthora infestans': 'diseaseLateBlight',
+    'Botrytis cinerea': 'diseaseGrayMold',
+    'Alternaria solani': 'diseaseAlternaria',
+    'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
 
@@ -293,7 +298,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         )}
 
         <FormSection title={t('diseaseSelectionLabel')}>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {ALL_DISEASES.map(disease => (
                     <div key={disease}>
                         <input
