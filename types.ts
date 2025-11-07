@@ -7,6 +7,7 @@ export interface PredictionInput {
   harvestDate: string;
   selectedDiseases: string[];
   mode: 'forecast' | 'archive';
+  lastApplicationDate?: string;
 }
 
 export interface DailyData {
@@ -64,6 +65,11 @@ export interface DiseaseSummary {
     riskDates: (Date | string)[];
 }
 
+export interface RiskDay {
+  date: Date;
+  favorableHours: number;
+}
+
 export interface PredictionResult {
   inputs: PredictionInput;
   lateBlight: SprayTreatment[];
@@ -77,4 +83,5 @@ export interface PredictionResult {
   hourlyData: HourlyData[];
   suitableHours: Record<string, string[]>;
   diseaseRiskDays: Record<string, number>;
+  allRiskDays: { diseaseName: string; riskDays: RiskDay[] }[];
 }

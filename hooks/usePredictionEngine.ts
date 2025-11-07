@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import type { PredictionInput, PredictionResult, DailyData, RainData, SprayTreatment, IntegratedTreatment } from '../types';
+import type { PredictionInput, PredictionResult, DailyData, RainData, SprayTreatment, IntegratedTreatment, RiskDay } from '../types';
 import { 
     fetchCombinedWeather,
     computeMultiSpraySchedule,
@@ -65,10 +65,13 @@ function generateSprayTreatments(
     diagnostics: DailyData[],
     rainDaily: RainData[],
     suitableHours: Record<string, string[]>,
-    plantingDate: Date
+    plantingDate: Date,
+    lastApplicationDate?: Date
 ): SprayTreatment[] {
     return dates.map((date, i) => {
-        const prev = i > 0 ? dates[i - 1] : plantingDate;
+        const prev = (i === 0 && lastApplicationDate)
+          ? lastApplicationDate
+          : (i > 0 ? dates[i - 1] : plantingDate);
         const dateStr = format(date, "dd.MM.yyyy");
         const product = rotation[i % rotation.length];
         const recommendedHours = suitableHours[dateStr] || [];
@@ -115,45 +118,55 @@ export const usePredictionEngine = () => {
       }
       
       const plantingDate = parseISO(inputs.plantingDate);
+      const lastApplicationDate = inputs.lastApplicationDate && isValidDate(parseISO(inputs.lastApplicationDate))
+        ? parseISO(inputs.lastApplicationDate)
+        : undefined;
 
       // --- Models ---
-      const lateBlightRiskDaysCount = daily.filter(hasCond).length;
       
       // 1. Late Blight (Main Model) - Process only if selected
       const lateBlightTreatments = inputs.selectedDiseases.includes('Фітофтороз') 
         ? generateSprayTreatments(
-            computeMultiSpraySchedule(daily, rain, plantingDate, inputs.mode),
+            computeMultiSpraySchedule(daily, rain, plantingDate, inputs.mode, lastApplicationDate),
             rotationLateBlight,
             daily,
             rain,
             extractSuitableSprayHours(hourly),
-            plantingDate
+            plantingDate,
+            lastApplicationDate
           )
         : [];
 
-      // 2. Other Diseases - Process only selected ones
-      const grayMoldRiskDays = daily.filter(d => isGrayMoldRisk(d)).map(d => d.date);
-      const alternariaRiskDays = daily.filter(d => isAlternariaRisk(d)).map(d => d.date);
-      const bacteriosisRiskDays = daily.filter(d => isBacterialRisk(d, d.rain || 0)).map(d => d.date);
+      // 2. Other Diseases - Process only selected ones & prepare risk data for calendar
+      const lateBlightRisks = daily.filter(hasCond).map(d => ({ date: d.date, favorableHours: d.condHours }));
+      const grayMoldRisks = daily.filter(isGrayMoldRisk).map(d => ({ date: d.date, favorableHours: d.grayMoldFavorableHours }));
+      const alternariaRisks = daily.filter(isAlternariaRisk).map(d => ({ date: d.date, favorableHours: d.alternariaFavorableHours }));
+      const bacteriosisRisks = daily.filter(d => isBacterialRisk(d, d.rain || 0)).map(d => ({ date: d.date, favorableHours: d.bacteriosisFavorableHours }));
       
       const diseaseRiskDays: Record<string, number> = {};
+      const allRiskDays: { diseaseName: string; riskDays: RiskDay[] }[] = [];
+
       if (inputs.selectedDiseases.includes('Фітофтороз')) {
-        diseaseRiskDays['Фітофтороз'] = lateBlightRiskDaysCount;
+        diseaseRiskDays['Фітофтороз'] = lateBlightRisks.length;
+        allRiskDays.push({ diseaseName: 'Фітофтороз', riskDays: lateBlightRisks });
       }
       if (inputs.selectedDiseases.includes('Сіра гниль')) {
-        diseaseRiskDays['Сіра гниль'] = grayMoldRiskDays.length;
+        diseaseRiskDays['Сіра гниль'] = grayMoldRisks.length;
+        allRiskDays.push({ diseaseName: 'Сіра гниль', riskDays: grayMoldRisks });
       }
       if (inputs.selectedDiseases.includes('Альтернаріоз')) {
-        diseaseRiskDays['Альтернаріоз'] = alternariaRiskDays.length;
+        diseaseRiskDays['Альтернаріоз'] = alternariaRisks.length;
+        allRiskDays.push({ diseaseName: 'Альтернаріоз', riskDays: alternariaRisks });
       }
       if (inputs.selectedDiseases.includes('Бактеріоз')) {
-        diseaseRiskDays['Бактеріоз'] = bacteriosisRiskDays.length;
+        diseaseRiskDays['Бактеріоз'] = bacteriosisRisks.length;
+        allRiskDays.push({ diseaseName: 'Бактеріоз', riskDays: bacteriosisRisks });
       }
 
       const otherDiseasesConfig = [
-          { name: "Сіра гниль", riskDates: grayMoldRiskDays, rotation: rotationGrayMold },
-          { name: "Альтернаріоз", riskDates: alternariaRiskDays, rotation: rotationAlternaria },
-          { name: "Бактеріоз", riskDates: bacteriosisRiskDays, rotation: rotationBacteriosis },
+          { name: "Сіра гниль", riskDates: grayMoldRisks.map(r => r.date), rotation: rotationGrayMold },
+          { name: "Альтернаріоз", riskDates: alternariaRisks.map(r => r.date), rotation: rotationAlternaria },
+          { name: "Бактеріоз", riskDates: bacteriosisRisks.map(r => r.date), rotation: rotationBacteriosis },
       ];
 
       const otherDiseasesTreatments = otherDiseasesConfig
@@ -221,6 +234,7 @@ export const usePredictionEngine = () => {
         hourlyData: hourly,
         suitableHours: extractSuitableSprayHours(hourly),
         diseaseRiskDays,
+        allRiskDays,
       };
     } catch (e: any) {
       setError(e.message || "errorUnknown");

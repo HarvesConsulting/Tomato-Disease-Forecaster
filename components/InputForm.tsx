@@ -29,6 +29,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
   const [plantingDate, setPlantingDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [harvestDate, setHarvestDate] = useState(format(addDays(new Date(), 14), 'yyyy-MM-dd'));
   const [forecastDays, setForecastDays] = useState(14);
+  const [lastApplicationDate, setLastApplicationDate] = useState('');
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>(ALL_DISEASES);
   const [error, setError] = useState('');
   
@@ -46,6 +47,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
 
   useEffect(() => {
     const today = new Date();
+    setLastApplicationDate(''); // Reset on mode change
     if (mode === 'forecast') {
         const defaultForecastDays = 14;
         setForecastDays(defaultForecastDays);
@@ -157,6 +159,14 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         return;
     }
 
+    if (mode === 'forecast' && lastApplicationDate) {
+        const lastAppDate = parseISO(lastApplicationDate);
+        if (lastAppDate >= startDate) {
+            setError(t('errorLastApplicationDate'));
+            return;
+        }
+    }
+
     if (differenceInDays(endDate, startDate) > 365) {
       setError(t('errorDateRangeTooLarge'));
       return;
@@ -173,7 +183,8 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
       plantingDate,
       harvestDate,
       selectedDiseases,
-      mode
+      mode,
+      lastApplicationDate: mode === 'forecast' && lastApplicationDate ? lastApplicationDate : undefined
     });
   };
   
@@ -223,26 +234,38 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         </FormSection>
 
         {mode === 'forecast' ? (
-            <div className="space-y-3">
-                 <label className="block text-sm font-medium text-slate-700 text-center">{t('forecastDurationLabel')}</label>
-                <div className="flex justify-center space-x-2 rounded-full bg-slate-200/70 p-1">
-                    {[5, 7, 10, 14].map(days => (
-                        <button
-                            key={days}
-                            type="button"
-                            onClick={() => setForecastDays(days)}
-                            className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${forecastDays === days ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
-                        >
-                            {days}
-                        </button>
-                    ))}
+            <div className="space-y-6">
+                <div className="space-y-3">
+                    <label htmlFor="lastApplicationDate" className="block text-sm font-medium text-slate-700">{t('lastApplicationDateLabel')}</label>
+                    <input
+                        type="date"
+                        id="lastApplicationDate"
+                        value={lastApplicationDate}
+                        onChange={(e) => setLastApplicationDate(e.target.value)}
+                        className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
+                    />
                 </div>
-                <p className="text-center text-sm text-slate-600">
-                    {t('resultsPeriod', { 
-                        start: format(parseISO(plantingDate), "dd.MM.yyyy"),
-                        end: format(parseISO(harvestDate), "dd.MM.yyyy")
-                    })}
-                </p>
+                <div className="space-y-3">
+                    <label className="block text-sm font-medium text-slate-700 text-center">{t('forecastDurationLabel')}</label>
+                    <div className="flex justify-center space-x-2 rounded-full bg-slate-200/70 p-1">
+                        {[5, 7, 10, 14].map(days => (
+                            <button
+                                key={days}
+                                type="button"
+                                onClick={() => setForecastDays(days)}
+                                className={`w-full py-2 text-sm font-semibold rounded-full transition-all duration-300 ${forecastDays === days ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'}`}
+                            >
+                                {days}
+                            </button>
+                        ))}
+                    </div>
+                    <p className="text-center text-sm text-slate-600">
+                        {t('resultsPeriod', { 
+                            start: format(parseISO(plantingDate), "dd.MM.yyyy"),
+                            end: format(parseISO(harvestDate), "dd.MM.yyyy")
+                        })}
+                    </p>
+                </div>
             </div>
         ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

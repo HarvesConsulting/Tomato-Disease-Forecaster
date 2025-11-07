@@ -174,49 +174,67 @@ export async function fetchCombinedWeather(lat: number, lon: number, startDateSt
 }
 
 // "Conditional" model for Late Blight, based on favorable hours and rain intervals
-export function computeMultiSpraySchedule(dailyData: DailyData[], rainData: RainData[], plantingDate: Date, mode: 'forecast' | 'archive'): Date[] {
+export function computeMultiSpraySchedule(
+    dailyData: DailyData[], 
+    rainData: RainData[], 
+    plantingDate: Date, 
+    mode: 'forecast' | 'archive',
+    lastApplicationDate?: Date
+): Date[] {
     const COND_HOURS_TRIGGER = 3;
     const RAIN_HIGH_THRESHOLD_MM = 12.7;
-
     const hasCond = (day: DailyData) => (day.condHours || 0) >= COND_HOURS_TRIGGER;
 
     const sprays: Date[] = [];
-    if (!plantingDate) return [];
+    let lastSprayForLoop: Date | undefined;
 
-    const firstPossibleDate = mode === 'archive' ? addDays(plantingDate, 7) : plantingDate;
+    if (mode === 'forecast' && lastApplicationDate) {
+        // If the user provides a last application date, start the loop from there.
+        lastSprayForLoop = lastApplicationDate;
+    } else {
+        // Otherwise, find the first spray according to the original logic.
+        const firstPossibleDate = mode === 'archive' ? addDays(plantingDate, 7) : plantingDate;
+        const firstSprayDay = dailyData.find(day => day.date >= firstPossibleDate && hasCond(day));
+        
+        if (firstSprayDay) {
+            sprays.push(firstSprayDay.date);
+            lastSprayForLoop = firstSprayDay.date;
+        }
+    }
 
-    // Find the first day with favorable conditions, at least 7 days after planting
-    const firstSprayDay = dailyData.find(day => day.date >= firstPossibleDate && hasCond(day));
-    if (!firstSprayDay) return [];
-
-    sprays.push(firstSprayDay.date);
-    let lastSprayDate = firstSprayDay.date;
+    if (!lastSprayForLoop) {
+        return sprays; // Return empty or with just the first spray if no more are needed.
+    }
+    
+    let currentLastSpray = lastSprayForLoop;
 
     while (true) {
-        const fiveDaysLater = addDays(lastSprayDate, 5);
-        const sevenDaysLater = addDays(lastSprayDate, 7);
+        const fiveDaysLater = addDays(currentLastSpray, 5);
+        const sevenDaysLater = addDays(currentLastSpray, 7);
 
         // Check for heavy rain in the 5 days following the last spray
         const hadHeavyRain = rainData.some(
-            rainDay => rainDay.date > lastSprayDate && rainDay.date <= fiveDaysLater && rainDay.rain >= RAIN_HIGH_THRESHOLD_MM
+            rainDay => rainDay.date > currentLastSpray && rainDay.date <= fiveDaysLater && rainDay.rain >= RAIN_HIGH_THRESHOLD_MM
         );
-
-        let nextSprayDate: Date | undefined;
-        const searchStartDate = hadHeavyRain ? fiveDaysLater : sevenDaysLater;
+        
+        // In forecast mode with a last application date, we use the "standard" 7-day logic initially.
+        // For subsequent sprays, we use the dynamic 5 or 7 day interval.
+        // The check `sprays.length === 0 && mode === 'forecast' && lastApplicationDate` identifies the very first calculation after user input.
+        const isFirstRunAfterUserInput = sprays.length === 0 && mode === 'forecast' && !!lastApplicationDate;
+        const searchStartDate = isFirstRunAfterUserInput ? addDays(currentLastSpray, 7) : (hadHeavyRain ? fiveDaysLater : sevenDaysLater);
         
         // Find the next day with favorable conditions after the interval
         const nextCandidate = dailyData.find(day => day.date >= searchStartDate && hasCond(day));
         
         if (nextCandidate) {
-            nextSprayDate = nextCandidate.date;
+            const nextSprayDate = nextCandidate.date;
+            if (nextSprayDate <= currentLastSpray) break; // Safety break
+
+            sprays.push(nextSprayDate);
+            currentLastSpray = nextSprayDate;
         } else {
             break; // No more suitable days found
         }
-        
-        if (nextSprayDate <= lastSprayDate) break; // Safety break to prevent infinite loops
-
-        sprays.push(nextSprayDate);
-        lastSprayDate = nextSprayDate;
     }
     
     return sprays;
