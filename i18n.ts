@@ -153,6 +153,9 @@ const resources = {
       selectDatePlaceholder: "Оберіть дату",
       riskDatesModalTitle: 'Дати ризику по хворобах',
       noRiskDates: 'Днів з ризиком не виявлено.',
+      riskDayWeatherTitle: 'Погодні умови за {{date}}',
+      wetHours: 'Години зволоження',
+      precipitationShort: 'Опади, мм',
     },
   },
   en: {
@@ -306,6 +309,9 @@ const resources = {
       selectDatePlaceholder: "Select a date",
       riskDatesModalTitle: 'Risk Dates by Disease',
       noRiskDates: 'No risk days identified.',
+      riskDayWeatherTitle: 'Weather conditions for {{date}}',
+      wetHours: 'Wet Hours',
+      precipitationShort: 'Precipitation, mm',
     },
   },
   az: {
@@ -459,6 +465,9 @@ const resources = {
       selectDatePlaceholder: "Tarixi seçin",
       riskDatesModalTitle: 'Xəstəliklərə Görə Risk Tarixləri',
       noRiskDates: 'Riskli gün aşkar edilməyib.',
+      riskDayWeatherTitle: '{{date}} üçün hava şəraiti',
+      wetHours: 'Nəm Saatlar',
+      precipitationShort: 'Yağıntı, mm',
     },
   },
 };

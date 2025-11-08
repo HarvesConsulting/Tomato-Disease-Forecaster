@@ -43,7 +43,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
       try {
         const dateA = parse(a.Дата, 'dd.MM.yyyy', new Date()).getTime();
         const dateB = parse(b.Дата, 'dd.MM.yyyy', new Date()).getTime();
-        return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
+        return sortOrder === 'asc' ? dateA - dateB : dateB - a;
       } catch (e) {
         return 0;
       }
@@ -212,6 +212,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
         isOpen={isRiskDatesModalOpen}
         onClose={() => setIsRiskDatesModalOpen(false)}
         allRiskDays={result.allRiskDays}
+        diagnostics={result.diagnostics}
       />
     </>
   );
