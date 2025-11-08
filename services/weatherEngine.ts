@@ -51,20 +51,26 @@ function processWeatherData(data: any): { daily: DailyData[], hourly: HourlyData
 
             if (isWetHour) { 
                 day.wetHours!++;
+            }
+            
+            // --- Favorable hour calculations for each disease ---
 
-                // Conditions for Late Blight (Фітофтороз)
+            // Conditions for fungal diseases (Late Blight, Gray Mold, Alternaria)
+            // These primarily depend on leaf wetness (rain or dew) and temperature.
+            if (isWetHour) {
+                // Late Blight (Фітофтороз)
                 if (temp >= 13 && temp <= 26) {
                     day.condHours!++;
                 }
-                // Conditions for Gray Mold (Сіра гниль)
+                // Gray Mold (Сіра гниль)
                 if (temp >= 15 && temp <= 28) {
                     day.grayMoldFavorableHours!++;
                 }
-                // Conditions for Alternaria (Альтернаріоз)
+                // Alternaria (Альтернаріоз)
                 if (temp >= 15 && temp <= 30) {
                     day.alternariaFavorableHours!++;
                 }
-                // Conditions for Bacteriosis (Бактеріоз)
+                // Bacteriosis (Бактеріоз)
                 if (temp >= 20 && temp <= 32) {
                     day.bacteriosisFavorableHours!++;
                 }
