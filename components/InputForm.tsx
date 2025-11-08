@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PredictionInput } from '../types';
 import { format, addDays, parseISO, differenceInDays } from 'date-fns';
-import { SparklesIcon, CheckIcon } from './Icons';
+import { SparklesIcon, ChevronDownIcon } from './Icons';
 
 // TypeScript declaration for the Leaflet global variable
 declare const L: any;
@@ -37,12 +37,14 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
   const [lastApplicationDate, setLastApplicationDate] = useState('');
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>(ALL_DISEASES);
   const [error, setError] = useState('');
+  const [isDiseaseDropdownOpen, setIsDiseaseDropdownOpen] = useState(false);
   
   // Refs for imperative map handling - to avoid re-renders
   const mapRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const coordsDisplayRef = useRef<HTMLDivElement>(null);
+  const diseaseDropdownRef = useRef<HTMLDivElement>(null);
 
   // Ref to hold the most current coordinates without causing a re-render
   const coordsRef = useRef({
@@ -79,6 +81,18 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         : [...prev, disease]
     );
   };
+  
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (diseaseDropdownRef.current && !diseaseDropdownRef.current.contains(event.target as Node)) {
+        setIsDiseaseDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
 
   // Effect to initialize map if container exists and doesn't have a map
   useLayoutEffect(() => {
@@ -298,30 +312,40 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         )}
 
         <FormSection title={t('diseaseSelectionLabel')}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {ALL_DISEASES.map(disease => (
-                    <div key={disease}>
-                        <input
-                            type="checkbox"
-                            id={`disease-${disease}`}
-                            checked={selectedDiseases.includes(disease)}
-                            onChange={() => handleDiseaseToggle(disease)}
-                            className="sr-only peer"
-                        />
-                        <label
-                            htmlFor={`disease-${disease}`}
-                            className="flex items-center justify-center w-full px-3 py-3 text-center rounded-lg border-2 cursor-pointer transition-all duration-200 transform
-                            bg-white text-slate-700 border-slate-200 
-                            hover:border-emerald-400 hover:text-emerald-700 hover:shadow-md hover:-translate-y-0.5
-                            peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600 peer-checked:shadow-lg
-                            peer-focus:ring-2 peer-focus:ring-offset-2 peer-focus:ring-emerald-500
-                            active:scale-95"
-                        >
-                            <span className="text-sm font-medium">{t(diseaseKeyMap[disease])}</span>
-                            <CheckIcon className="w-4 h-4 ml-2 opacity-0 peer-checked:opacity-100 transition-opacity" />
-                        </label>
+            <div className="relative" ref={diseaseDropdownRef}>
+                <button
+                    type="button"
+                    onClick={() => setIsDiseaseDropdownOpen(prev => !prev)}
+                    className="w-full flex items-center justify-between px-4 py-3 bg-white text-slate-700 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm text-left"
+                    aria-haspopup="listbox"
+                    aria-expanded={isDiseaseDropdownOpen}
+                >
+                    <span className="font-medium">
+                        {t('diseasesSelected', { count: selectedDiseases.length })}
+                    </span>
+                    <ChevronDownIcon className={`w-5 h-5 text-slate-500 transition-transform duration-200 ${isDiseaseDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isDiseaseDropdownOpen && (
+                    <div className="absolute top-full mt-2 w-full bg-white border border-slate-200 rounded-lg shadow-lg z-20 max-h-60 overflow-y-auto">
+                        <div className="p-2 space-y-1">
+                            {ALL_DISEASES.map(disease => (
+                                <label
+                                    key={disease}
+                                    className="flex items-center w-full px-3 py-2 text-sm text-slate-700 rounded-md hover:bg-slate-100 cursor-pointer transition-colors"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedDiseases.includes(disease)}
+                                        onChange={() => handleDiseaseToggle(disease)}
+                                        className="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-slate-300 rounded"
+                                    />
+                                    <span className="ml-3 font-medium">{t(diseaseKeyMap[disease])}</span>
+                                </label>
+                            ))}
+                        </div>
                     </div>
-                ))}
+                )}
             </div>
         </FormSection>
 
