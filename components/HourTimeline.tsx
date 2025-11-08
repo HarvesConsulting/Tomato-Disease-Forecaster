@@ -78,7 +78,7 @@ export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [
     <div className="w-full relative" ref={timelineContainerRef}>
       <div className="py-4">
         <div 
-          className="flex" 
+          className="grid grid-cols-12 gap-y-4 md:flex" 
           onMouseLeave={closeTooltip}
           onTouchEnd={closeTooltip}
           onTouchCancel={closeTooltip}
@@ -94,7 +94,7 @@ export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [
                 // FIX: The ref callback was implicitly returning the assigned value, causing a type error.
                 // Wrapped the assignment in curly braces to make it a block statement with no return.
                 ref={(el) => { hourRefs.current[hour] = el; }}
-                className="flex flex-col items-center flex-1"
+                className="flex flex-col items-center md:flex-1"
                 onMouseEnter={() => setActiveHour(hour)}
                 onTouchStart={() => setActiveHour(hour)}
               >
