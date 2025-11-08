@@ -97,7 +97,7 @@ const App: React.FC = () => {
         case 'form':
             return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
         case 'results':
-            return results && <ResultsDisplay result={results} onRestart={handleRestart} onNavigate={handleNavigate} onCardSelect={handleCardSelect} />;
+            return results && <ResultsDisplay result={results} onRestart={handleRestart} onNavigate={handleNavigate} />;
         case 'weather':
             return results && <WeatherPage hourlyData={results.hourlyData} onBack={() => handleNavigate('results')} />;
         case 'summary':
