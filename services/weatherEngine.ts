@@ -92,7 +92,7 @@ function processWeatherData(data: any): { daily: DailyData[], hourly: HourlyData
             hour: date.getHours(),
             temperature: data.hourly.temperature_2m[index],
             humidity: data.hourly.relative_humidity_2m[index],
-            windspeed: data.hourly.wind_speed_10m[index],
+            windspeed: data.hourly.windspeed_10m[index],
             precipitation: data.hourly.precipitation[index],
         };
     }).filter((h: HourlyData) => !isNaN(h.date.getTime()));
@@ -111,7 +111,7 @@ export async function fetchCombinedWeather(lat: number, lon: number, startDateSt
     const params = {
         latitude: lat.toString(),
         longitude: lon.toString(),
-        hourly: 'temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m',
+        hourly: 'temperature_2m,relative_humidity_2m,precipitation,windspeed_10m',
         daily: 'precipitation_sum',
         timezone: 'Europe/Kiev'
     };
@@ -149,7 +149,7 @@ export async function fetchCombinedWeather(lat: number, lon: number, startDateSt
     // --- Merge results from both APIs if necessary ---
     
     const combinedData = {
-        hourly: { time: [], temperature_2m: [], relative_humidity_2m: [], precipitation: [], wind_speed_10m: [] },
+        hourly: { time: [], temperature_2m: [], relative_humidity_2m: [], precipitation: [], windspeed_10m: [] },
         daily: { time: [], precipitation_sum: [] },
     };
 
