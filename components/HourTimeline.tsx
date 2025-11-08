@@ -76,9 +76,9 @@ export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [
   
   return (
     <div className="w-full relative" ref={timelineContainerRef}>
-      <div className="py-4">
+      <div className="py-4 overflow-x-auto">
         <div 
-          className="flex" 
+          className="flex min-w-[48rem]" 
           onMouseLeave={closeTooltip}
           onTouchEnd={closeTooltip}
           onTouchCancel={closeTooltip}
