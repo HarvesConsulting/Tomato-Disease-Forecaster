@@ -4,6 +4,7 @@ import type { PredictionResult, IntegratedTreatment } from '../types';
 import { format, parseISO, parse } from 'date-fns';
 import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon, SortUpIcon, SortDownIcon, DropletIcon } from './Icons';
 import { RiskDatesModal } from './modals/RiskDatesModal';
+import { diseaseHexColorMap } from '../constants';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
@@ -157,7 +158,15 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                         <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
                         <td className="px-6 py-4 text-sm text-slate-700">{item.Препарат}</td>
-                        <td className="px-6 py-4 text-sm text-slate-600">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</td>
+                        <td className="px-6 py-4 text-sm">
+                            <div className="flex flex-col gap-1">
+                                {item.Хвороби.split(', ').map(disease => (
+                                    <span key={disease} style={{ color: diseaseHexColorMap[disease.trim()] }} className="font-semibold">
+                                        {t(diseaseKeyMap[disease.trim()] || disease.trim())}
+                                    </span>
+                                ))}
+                            </div>
+                        </td>
                     </tr>
                     ))}
                 </tbody>
@@ -179,7 +188,13 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                             </div>
                             <div>
                                 <p className="font-medium text-slate-600">{t('tableColDiseases')}:</p>
-                                <p className="text-slate-800">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</p>
+                                <div className="flex flex-col gap-1 mt-1">
+                                    {item.Хвороби.split(', ').map(disease => (
+                                        <span key={disease} style={{ color: diseaseHexColorMap[disease.trim()] }} className="text-sm font-semibold">
+                                            {t(diseaseKeyMap[disease.trim()] || disease.trim())}
+                                        </span>
+                                    ))}
+                                </div>
                             </div>
                         </div>
                     </div>

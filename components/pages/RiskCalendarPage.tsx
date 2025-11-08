@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { format, differenceInDays, addDays, parseISO } from 'date-fns';
 import { ArrowLeftIcon } from '../Icons';
 import type { PredictionResult, DailyData } from '../../types';
+import { diseaseHexColorMap } from '../../constants';
 
 interface RiskGraphPageProps {
   onBack: () => void;
@@ -14,13 +15,6 @@ const diseaseKeyMap: Record<string, string> = {
     'Botrytis cinerea': 'diseaseGrayMold',
     'Alternaria solani': 'diseaseAlternaria',
     'Xanthomonas campestris': 'diseaseBacteriosis',
-};
-
-const diseaseHexColorMap: Record<string, string> = {
-    'Phytophthora infestans': '#EF4444', // red-500
-    'Botrytis cinerea': '#8B5CF6', // purple-500
-    'Alternaria solani': '#10B981', // emerald-500
-    'Xanthomonas campestris': '#3B82F6', // blue-500
 };
 
 const diseaseDataKeyMap: Record<string, keyof DailyData> = {

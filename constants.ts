@@ -70,3 +70,10 @@ export const diseaseRotationMap: Record<string, string[]> = {
   "Alternaria solani": rotationAlternaria,
   "Xanthomonas campestris": rotationBacteriosis,
 };
+
+export const diseaseHexColorMap: Record<string, string> = {
+    'Phytophthora infestans': '#EF4444', // red-500
+    'Botrytis cinerea': '#8B5CF6', // purple-500
+    'Alternaria solani': '#10B981', // emerald-500
+    'Xanthomonas campestris': '#3B82F6', // blue-500
+};
