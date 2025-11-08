@@ -1,0 +1,104 @@
+.timeline-wrapper {
+  margin-top: 10px;
+  width: 100%;
+  position: relative;
+  z-index: 1;
+}
+
+.timeline-bar {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  overflow: visible;
+  position: relative;
+}
+
+.hour-segment-wrapper {
+  position: relative;
+  flex: 1;
+  text-align: center;
+}
+
+.hour-segment {
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 0;
+  color: #fff;
+  user-select: none;
+  transition: transform 0.15s ease;
+  border-right: 1px solid #e0e0e0;
+}
+
+.hour-segment:last-child {
+  border-right: none;
+}
+
+.hour-segment-wrapper:hover .hour-segment {
+  transform: scale(1.05);
+  z-index: 2;
+}
+
+.suitable {
+  background-color: #4caf50;
+}
+
+.not-suitable {
+  background-color: #f44336;
+}
+
+.hour-details-tooltip {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  background: #fff;
+  color: #000;
+  padding: 8px 12px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  font-size: 13px;
+  white-space: nowrap;
+  z-index: 9999;
+  pointer-events: none;
+  width: max-content;
+  max-width: 240px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.hour-segment-wrapper:hover .hour-details-tooltip {
+  display: block;
+}
+
+.hour-details-tooltip.mobile {
+  display: block;
+}
+
+.hour-details-tooltip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: #fff;
+}
+
+@media (max-width: 768px) {
+  .timeline-bar {
+    border-radius: 4px;
+  }
+
+  .hour-segment {
+    font-size: 11px;
+    padding: 3px 0;
+  }
+
+  .hour-details-tooltip {
+    font-size: 12px;
+    max-width: 180px;
+  }
+}
