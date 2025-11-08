@@ -1,8 +1,8 @@
 import React, { useState, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PredictionResult, IntegratedTreatment } from '../types';
-import { format, parseISO, parse } from 'date-fns';
-import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon, SortUpIcon, SortDownIcon, DropletIcon } from './Icons';
+import type { PredictionResult, IntegratedTreatment, SprayTreatment } from '../types';
+import { format, parseISO, parse, differenceInDays } from 'date-fns';
+import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon, SortUpIcon, SortDownIcon, DropletIcon, EyeIcon } from './Icons';
 import { RiskDatesModal } from './modals/RiskDatesModal';
 import { diseaseHexColorMap } from '../constants';
 
@@ -10,6 +10,7 @@ interface ResultsDisplayProps {
   result: PredictionResult;
   onRestart: () => void;
   onNavigate: (view: 'weather' | 'summary' | 'riskGraph') => void;
+  onCardSelect: (item: SprayTreatment, index: number) => void;
 }
 
 const diseaseKeyMap: Record<string, string> = {
@@ -30,7 +31,7 @@ const StatCard: React.FC<{ icon: React.ReactNode, label: string, value: string |
 );
 
 
-export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestart, onNavigate }) => {
+export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestart, onNavigate, onCardSelect }) => {
   const { t } = useTranslation();
   const topRef = useRef<HTMLDivElement>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -82,6 +83,27 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
     URL.revokeObjectURL(url);
   };
   
+  const handleViewCard = (item: IntegratedTreatment, index: number) => {
+    const prevDate = index > 0 
+        ? parse(sortedData[index - 1].Дата, 'dd.MM.yyyy', new Date())
+        : parseISO(result.inputs.plantingDate);
+    const currentDate = parse(item.Дата, 'dd.MM.yyyy', new Date());
+    const intervalDays = differenceInDays(currentDate, prevDate);
+
+    const recommendedHours = result.suitableHours[item.Дата] || [];
+
+    const cardDataObject: SprayTreatment = {
+        Дата: item.Дата,
+        Препарат: item.Препарат,
+        Рекомендація: "—", // Not used in card detail page
+        Інтервал: intervalDays,
+        'Рекомендовані години': recommendedHours.join(', '),
+        backData: item.backData,
+    };
+    
+    onCardSelect(cardDataObject, item.Номер);
+  };
+
   const hasTreatments = result.integratedSystem.length > 0;
   const totalRain = result.rainDaily.reduce((sum, day) => sum + day.rain, 0);
 
@@ -150,10 +172,11 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                         </th>
                         <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColProducts')}</th>
                         <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColDiseases')}</th>
+                        <th className="px-6 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColCard')}</th>
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                    {sortedData.map((item) => (
+                    {sortedData.map((item, index) => (
                     <tr key={item.Номер} className="odd:bg-white even:bg-slate-50/50 hover:bg-emerald-50/50 transition-colors">
                         <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
@@ -167,6 +190,16 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                                 ))}
                             </div>
                         </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                            <button
+                                onClick={() => handleViewCard(item, index)}
+                                className="inline-flex items-center gap-2 text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-3 py-1 rounded-full font-semibold transition-colors duration-200 text-sm"
+                                title={t('treatmentCardTitle')}
+                            >
+                                <EyeIcon className="w-4 h-4" />
+                                <span>{t('tableColCard')}</span>
+                            </button>
+                        </td>
                     </tr>
                     ))}
                 </tbody>
@@ -175,11 +208,21 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
 
             {/* Mobile Cards */}
             <div className="md:hidden space-y-4">
-                {sortedData.map((item) => (
+                {sortedData.map((item, index) => (
                     <div key={item.Номер} className="bg-white p-4 rounded-lg shadow-md border border-slate-200">
-                        <div className="mb-2">
-                            <p className="text-sm text-slate-500">{t('tableColNum')} {item.Номер}</p>
-                            <p className="font-bold text-lg text-slate-800">{item.Дата}</p>
+                        <div className="flex justify-between items-start mb-2">
+                            <div>
+                                <p className="text-sm text-slate-500">{t('tableColNum')} {item.Номер}</p>
+                                <p className="font-bold text-lg text-slate-800">{item.Дата}</p>
+                            </div>
+                            <button
+                                onClick={() => handleViewCard(item, index)}
+                                className="inline-flex items-center gap-2 text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-3 py-1 rounded-full text-sm font-semibold transition-colors"
+                                title={t('treatmentCardTitle')}
+                            >
+                                <EyeIcon className="w-4 h-4" />
+                                <span>{t('tableColCard')}</span>
+                            </button>
                         </div>
                         <div className="space-y-3 text-sm pt-3 border-t border-slate-100">
                             <div>
