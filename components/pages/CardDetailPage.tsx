@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SprayTreatment } from '../../types';
-import { ArrowLeftIcon } from '../Icons';
+import { ArrowLeftIcon, CalendarIcon, InfoIcon } from '../Icons';
 import { HourTimeline } from '../HourTimeline';
 
 interface CardDetailPageProps {
@@ -50,17 +50,35 @@ export const CardDetailPage: React.FC<CardDetailPageProps> = ({ onBack, cardData
             </div>
             
             <div>
-                <h3 className="font-semibold text-slate-700 mb-2">{t('mainInfo')}</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                    <div className="bg-slate-50 p-3 rounded-lg border"><strong>{t('cardDate')}</strong> {cardData.Дата}</div>
-                    <div className="bg-slate-50 p-3 rounded-lg border"><strong>{t('cardProduct')}</strong> {cardData.Препарат}</div>
-                    <div className="bg-slate-50 p-3 rounded-lg border col-span-1 sm:col-span-2"><strong>{t('cardIntervalDays')}</strong> {cardData.Інтервал}</div>
+                <h3 className="text-lg font-semibold text-slate-700 mb-3">{t('mainInfo')}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-lg border">
+                        <CalendarIcon className="w-8 h-8 text-emerald-600 flex-shrink-0"/>
+                        <div>
+                            <p className="text-sm font-medium text-slate-600">{t('cardDate')}</p>
+                            <p className="text-lg font-bold text-slate-800">{cardData.Дата}</p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-lg border">
+                        <InfoIcon className="w-8 h-8 text-emerald-600 flex-shrink-0"/>
+                        <div>
+                            <p className="text-sm font-medium text-slate-600">{t('cardIntervalDays')}</p>
+                            <p className="text-lg font-bold text-slate-800">{cardData.Інтервал}</p>
+                        </div>
+                    </div>
+                    <div className="flex items-start gap-4 bg-slate-50 p-4 rounded-lg border sm:col-span-2">
+                        <InfoIcon className="w-8 h-8 text-emerald-600 flex-shrink-0"/>
+                        <div>
+                            <p className="text-sm font-medium text-slate-600">{t('cardProduct')}</p>
+                            <p className="text-lg font-bold text-slate-800 leading-tight">{cardData.Препарат}</p>
+                        </div>
+                    </div>
                 </div>
             </div>
 
             {cardData.hourlyData && (
                 <div>
-                    <h3 className="font-semibold text-slate-700 mb-2">{t('hourlyAnalysis')}</h3>
+                    <h3 className="text-lg font-semibold text-slate-700 mb-3">{t('hourlyAnalysis')}</h3>
                     <div className="bg-slate-50 p-4 rounded-lg border">
                         <HourTimeline date={cardData.Дата} hourlyData={cardData.hourlyData} />
                     </div>
@@ -68,15 +86,15 @@ export const CardDetailPage: React.FC<CardDetailPageProps> = ({ onBack, cardData
             )}
             
              <div>
-                <h3 className="font-semibold text-slate-700 mb-2">{t('weatherConditions')}</h3>
-                <div className="flex justify-around text-center p-4 bg-slate-50 rounded-lg border">
-                    <div>
-                        <p className="text-3xl font-bold text-blue-600">{cardData.backData?.condHours ?? 0}</p>
-                        <p className="text-sm text-slate-500">{t('favorableHours')}</p>
+                <h3 className="text-lg font-semibold text-slate-700 mb-3">{t('weatherConditions')}</h3>
+                <div className="grid grid-cols-2 gap-4 text-center">
+                    <div className="bg-slate-50 p-4 rounded-lg border">
+                        <p className="text-4xl font-bold text-blue-600">{cardData.backData?.condHours ?? 0}</p>
+                        <p className="text-sm text-slate-500 mt-1">{t('favorableHours')}</p>
                     </div>
-                    <div>
-                        <p className="text-3xl font-bold text-teal-600">{cardData.backData?.rain.toFixed(1) ?? 0} <span className="text-base font-normal">mm</span></p>
-                        <p className="text-sm text-slate-500">{t('precipitation')}</p>
+                    <div className="bg-slate-50 p-4 rounded-lg border">
+                        <p className="text-4xl font-bold text-teal-600">{cardData.backData?.rain.toFixed(1) ?? 0} <span className="text-xl font-medium text-slate-500">mm</span></p>
+                        <p className="text-sm text-slate-500 mt-1">{t('precipitation')}</p>
                     </div>
                 </div>
             </div>

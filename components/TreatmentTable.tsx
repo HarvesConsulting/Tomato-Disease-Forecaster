@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SprayTreatment } from '../types';
 import { parse } from 'date-fns';
-import { SortUpIcon, SortDownIcon } from './Icons';
+import { SortUpIcon, SortDownIcon, EyeIcon } from './Icons';
 
 interface TreatmentTableProps {
   data: SprayTreatment[];
@@ -20,7 +20,7 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
       try {
         const dateA = parse(a.Дата, 'dd.MM.yyyy', new Date()).getTime();
         const dateB = parse(b.Дата, 'dd.MM.yyyy', new Date()).getTime();
-        return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
+        return sortOrder === 'asc' ? dateA - dateB : dateB - a;
       } catch (e) {
         return 0;
       }
@@ -74,10 +74,11 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
                 <td className="px-4 py-4 whitespace-nowrap text-center text-sm font-medium">
                   <button
                     onClick={() => onCardSelect(item, index + 1)}
-                    className="text-indigo-600 hover:text-indigo-900 bg-indigo-100 hover:bg-indigo-200 px-4 py-1.5 rounded-full font-semibold transition-all duration-200 shadow-sm hover:shadow-md"
+                    className="inline-flex items-center gap-2 text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-3 py-1 rounded-full font-semibold transition-colors duration-200 text-sm"
                     title={t('treatmentCardTitle')}
                   >
-                    {t('tableColCard')}
+                    <EyeIcon className="w-4 h-4" />
+                    <span>{t('tableColCard')}</span>
                   </button>
                 </td>
               </tr>
@@ -97,9 +98,10 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
               </div>
               <button
                 onClick={() => onCardSelect(item, index + 1)}
-                className="text-indigo-600 bg-indigo-100 hover:bg-indigo-200 px-4 py-1.5 rounded-full text-sm font-semibold transition"
+                className="inline-flex items-center gap-2 text-emerald-800 bg-emerald-100 hover:bg-emerald-200 px-3 py-1 rounded-full text-sm font-semibold transition-colors"
               >
-                {t('tableColCard')}
+                <EyeIcon className="w-4 h-4" />
+                <span>{t('tableColCard')}</span>
               </button>
             </div>
             <div className="mt-4 pt-4 border-t border-slate-100">
