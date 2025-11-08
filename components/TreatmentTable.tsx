@@ -20,7 +20,8 @@ export const TreatmentTable: React.FC<TreatmentTableProps> = ({ data, title, onC
       try {
         const dateA = parse(a.Дата, 'dd.MM.yyyy', new Date()).getTime();
         const dateB = parse(b.Дата, 'dd.MM.yyyy', new Date()).getTime();
-        return sortOrder === 'asc' ? dateA - dateB : dateB - a;
+        // FIX: Corrected a typo in the sorting logic. The subtraction should be between two numbers (dateB - dateA).
+        return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
       } catch (e) {
         return 0;
       }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { PredictionResult, IntegratedTreatment } from '../types';
 import { format, parseISO, parse } from 'date-fns';
 import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon, SortUpIcon, SortDownIcon, DropletIcon } from './Icons';
+import { RiskDatesModal } from './modals/RiskDatesModal';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
@@ -18,7 +19,7 @@ const diseaseKeyMap: Record<string, string> = {
 };
 
 const StatCard: React.FC<{ icon: React.ReactNode, label: string, value: string | number, valueClass?: string }> = ({ icon, label, value, valueClass = '' }) => (
-    <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-lg border">
+    <div className="flex items-center gap-4 bg-slate-50 p-4 rounded-lg border h-full transition-shadow hover:shadow-md">
         <div className="flex-shrink-0">{icon}</div>
         <div>
             <p className={`text-2xl font-bold text-slate-800 ${valueClass}`}>{value}</p>
@@ -32,6 +33,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
   const { t } = useTranslation();
   const topRef = useRef<HTMLDivElement>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [isRiskDatesModalOpen, setIsRiskDatesModalOpen] = useState(false);
 
   const sortedData = useMemo(() => {
     const data = result.integratedSystem;
@@ -47,6 +49,12 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
     });
     return sorted.map((item, index) => ({ ...item, Номер: index + 1 }));
   }, [result.integratedSystem, sortOrder]);
+
+  const uniqueRiskDatesCount = useMemo(() => {
+    if (!result.allRiskDays) return 0;
+    const allDates = result.allRiskDays.flatMap(d => d.riskDays.map(rd => format(rd.date, 'yyyy-MM-dd')));
+    return new Set(allDates).size;
+  }, [result.allRiskDays]);
 
   const handleSort = () => {
     setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
@@ -77,110 +85,119 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
   const totalRain = result.rainDaily.reduce((sum, day) => sum + day.rain, 0);
 
   return (
-    <div ref={topRef} className="bg-white/80 backdrop-blur-xl p-4 sm:p-6 md:p-8 rounded-2xl shadow-xl border border-white/30 space-y-8">
-      {/* Header */}
-      <div className="results-header">
-        <h2 className="text-3xl font-bold text-emerald-800">{t('resultsTitle')}</h2>
-        <p className="text-slate-600">
-            {t('resultsPeriod', { 
-                start: format(parseISO(result.inputs.plantingDate), "dd.MM.yyyy"),
-                end: format(parseISO(result.inputs.harvestDate), "dd.MM.yyyy")
-            })}
-        </p>
-      </div>
-
-      {/* Sticky Toolbar */}
-      <div className="sticky top-[70px] z-10 bg-white/60 backdrop-blur-lg py-3 border-y border-slate-200/80 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8">
-        <div className="flex flex-wrap items-center gap-3">
-            <button onClick={onRestart} className="flex items-center gap-2 text-sm font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-full transition shadow-sm"><RestartIcon className="w-4 h-4" /> {t('restartButton')}</button>
-            <div className="flex-grow"></div>
-            <p className="text-sm font-semibold text-slate-600 hidden md:block">{t('additionalInfo')}:</p>
-            <button onClick={() => onNavigate('weather')} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
-            <button onClick={() => onNavigate('riskGraph')} className="flex items-center justify-center h-10 w-10 bg-orange-100 hover:bg-orange-200 text-orange-800 rounded-full transition shadow-sm" title={t('riskGraphButton')}><ChartIcon className="w-5 h-5" /></button>
-            <button onClick={() => onNavigate('summary')} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
+    <>
+      <div ref={topRef} className="bg-white/80 backdrop-blur-xl p-4 sm:p-6 md:p-8 rounded-2xl shadow-xl border border-white/30 space-y-8">
+        {/* Header */}
+        <div className="results-header">
+          <h2 className="text-3xl font-bold text-emerald-800">{t('resultsTitle')}</h2>
+          <p className="text-slate-600">
+              {t('resultsPeriod', { 
+                  start: format(parseISO(result.inputs.plantingDate), "dd.MM.yyyy"),
+                  end: format(parseISO(result.inputs.harvestDate), "dd.MM.yyyy")
+              })}
+          </p>
         </div>
-      </div>
 
-      {/* Dashboard */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard icon={<SparklesIcon className="w-8 h-8 text-emerald-600"/>} label={t('dashboardTotalTreatments')} value={result.integratedSystem.length} valueClass="text-emerald-700"/>
-        <StatCard icon={<ChartIcon className="w-8 h-8 text-red-600"/>} label={t('dashboardRiskDays')} value={result.diseaseRiskDays['Phytophthora infestans'] || 0} valueClass="text-red-700"/>
-        <StatCard icon={<DropletIcon className="w-8 h-8 text-blue-600"/>} label={t('dashboardTotalPrecip')} value={`${totalRain.toFixed(1)} mm`} valueClass="text-blue-700"/>
-      </div>
-      
-      {/* Main Content: Integrated Plan or No Treatments Message */}
-      {!hasTreatments ? (
-        <div className="text-center py-12 px-6 bg-slate-50 rounded-lg border">
-            <SparklesIcon className="w-12 h-12 text-emerald-500 mx-auto mb-4"/>
-            <h3 className="text-xl font-semibold text-slate-700">{t('noTreatmentsTitle')}</h3>
-            <p className="mt-2 text-slate-500 max-w-md mx-auto">{t('noTreatmentsBody')}</p>
-        </div>
-      ) : (
-        <div>
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-            <h3 className="text-2xl font-bold text-slate-800">{t('integratedPlanTitle')}</h3>
-            <button onClick={handleExportTxt} className="flex-shrink-0 flex items-center gap-2 bg-slate-700 hover:bg-slate-800 text-white font-semibold px-4 py-2 rounded-lg transition shadow-md text-sm"><TxtFileIcon className="w-5 h-5"/> {t('exportPlan')}</button>
-          </div>
-          
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table className="min-w-full divide-y divide-slate-200">
-              <thead className="bg-slate-50">
-                  <tr>
-                      <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColNum')}</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                          <button onClick={handleSort} className="flex items-center gap-1 group transition-colors">
-                              {t('tableColDate')}
-                              <span className="text-slate-400 group-hover:text-slate-800">
-                                  {sortOrder === 'asc' ? <SortUpIcon className="w-4 h-4" /> : <SortDownIcon className="w-4 h-4" />}
-                              </span>
-                          </button>
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColProducts')}</th>
-                      <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColDiseases')}</th>
-                  </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                  {sortedData.map((item) => (
-                  <tr key={item.Номер} className="odd:bg-white even:bg-slate-50/50 hover:bg-emerald-50/50 transition-colors">
-                      <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
-                      <td className="px-6 py-4 text-sm text-slate-700">{item.Препарат}</td>
-                      <td className="px-6 py-4 text-sm text-slate-600">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</td>
-                  </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-4">
-              {sortedData.map((item) => (
-                  <div key={item.Номер} className="bg-white p-4 rounded-lg shadow-md border border-slate-200">
-                      <div className="mb-2">
-                          <p className="text-sm text-slate-500">{t('tableColNum')} {item.Номер}</p>
-                          <p className="font-bold text-lg text-slate-800">{item.Дата}</p>
-                      </div>
-                      <div className="space-y-3 text-sm pt-3 border-t border-slate-100">
-                          <div>
-                              <p className="font-medium text-slate-600">{t('tableColProducts')}:</p>
-                              <p className="text-slate-800">{item.Препарат}</p>
-                          </div>
-                          <div>
-                              <p className="font-medium text-slate-600">{t('tableColDiseases')}:</p>
-                              <p className="text-slate-800">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</p>
-                          </div>
-                      </div>
-                  </div>
-              ))}
+        {/* Sticky Toolbar */}
+        <div className="sticky top-[70px] z-10 bg-white/60 backdrop-blur-lg py-3 border-y border-slate-200/80 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8">
+          <div className="flex flex-wrap items-center gap-3">
+              <button onClick={onRestart} className="flex items-center gap-2 text-sm font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-full transition shadow-sm"><RestartIcon className="w-4 h-4" /> {t('restartButton')}</button>
+              <div className="flex-grow"></div>
+              <p className="text-sm font-semibold text-slate-600 hidden md:block">{t('additionalInfo')}:</p>
+              <button onClick={() => onNavigate('weather')} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
+              <button onClick={() => onNavigate('riskGraph')} className="flex items-center justify-center h-10 w-10 bg-orange-100 hover:bg-orange-200 text-orange-800 rounded-full transition shadow-sm" title={t('riskGraphButton')}><ChartIcon className="w-5 h-5" /></button>
+              <button onClick={() => onNavigate('summary')} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
           </div>
         </div>
-      )}
-      
-      {/* Footer Buttons */}
-      <div className="pt-6 border-t border-slate-200/80 flex flex-wrap gap-4 justify-center">
-        <button onClick={() => topRef.current?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition shadow-sm"><UpArrowIcon className="w-5 h-5"/> {t('scrollTopButton')}</button>
+
+        {/* Dashboard */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <StatCard icon={<SparklesIcon className="w-8 h-8 text-emerald-600"/>} label={t('dashboardTotalTreatments')} value={result.integratedSystem.length} valueClass="text-emerald-700"/>
+          <div onClick={() => setIsRiskDatesModalOpen(true)} className="cursor-pointer group">
+            <StatCard icon={<ChartIcon className="w-8 h-8 text-red-600 group-hover:scale-110 transition-transform"/>} label={t('dashboardRiskDays')} value={uniqueRiskDatesCount} valueClass="text-red-700"/>
+          </div>
+          <StatCard icon={<DropletIcon className="w-8 h-8 text-blue-600"/>} label={t('dashboardTotalPrecip')} value={`${totalRain.toFixed(1)} mm`} valueClass="text-blue-700"/>
+        </div>
+        
+        {/* Main Content: Integrated Plan or No Treatments Message */}
+        {!hasTreatments ? (
+          <div className="text-center py-12 px-6 bg-slate-50 rounded-lg border">
+              <SparklesIcon className="w-12 h-12 text-emerald-500 mx-auto mb-4"/>
+              <h3 className="text-xl font-semibold text-slate-700">{t('noTreatmentsTitle')}</h3>
+              <p className="mt-2 text-slate-500 max-w-md mx-auto">{t('noTreatmentsBody')}</p>
+          </div>
+        ) : (
+          <div>
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+              <h3 className="text-2xl font-bold text-slate-800">{t('integratedPlanTitle')}</h3>
+              <button onClick={handleExportTxt} className="flex-shrink-0 flex items-center gap-2 bg-slate-700 hover:bg-slate-800 text-white font-semibold px-4 py-2 rounded-lg transition shadow-md text-sm"><TxtFileIcon className="w-5 h-5"/> {t('exportPlan')}</button>
+            </div>
+            
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200 bg-white">
+              <table className="min-w-full divide-y divide-slate-200">
+                <thead className="bg-slate-50">
+                    <tr>
+                        <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColNum')}</th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <button onClick={handleSort} className="flex items-center gap-1 group transition-colors">
+                                {t('tableColDate')}
+                                <span className="text-slate-400 group-hover:text-slate-800">
+                                    {sortOrder === 'asc' ? <SortUpIcon className="w-4 h-4" /> : <SortDownIcon className="w-4 h-4" />}
+                                </span>
+                            </button>
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColProducts')}</th>
+                        <th className="px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">{t('tableColDiseases')}</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                    {sortedData.map((item) => (
+                    <tr key={item.Номер} className="odd:bg-white even:bg-slate-50/50 hover:bg-emerald-50/50 transition-colors">
+                        <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
+                        <td className="px-6 py-4 text-sm text-slate-700">{item.Препарат}</td>
+                        <td className="px-6 py-4 text-sm text-slate-600">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</td>
+                    </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-4">
+                {sortedData.map((item) => (
+                    <div key={item.Номер} className="bg-white p-4 rounded-lg shadow-md border border-slate-200">
+                        <div className="mb-2">
+                            <p className="text-sm text-slate-500">{t('tableColNum')} {item.Номер}</p>
+                            <p className="font-bold text-lg text-slate-800">{item.Дата}</p>
+                        </div>
+                        <div className="space-y-3 text-sm pt-3 border-t border-slate-100">
+                            <div>
+                                <p className="font-medium text-slate-600">{t('tableColProducts')}:</p>
+                                <p className="text-slate-800">{item.Препарат}</p>
+                            </div>
+                            <div>
+                                <p className="font-medium text-slate-600">{t('tableColDiseases')}:</p>
+                                <p className="text-slate-800">{item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}</p>
+                            </div>
+                        </div>
+                    </div>
+                ))}
+            </div>
+          </div>
+        )}
+        
+        {/* Footer Buttons */}
+        <div className="pt-6 border-t border-slate-200/80 flex flex-wrap gap-4 justify-center">
+          <button onClick={() => topRef.current?.scrollIntoView({ behavior: 'smooth' })} className="flex items-center gap-2 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-5 py-2 rounded-lg transition shadow-sm"><UpArrowIcon className="w-5 h-5"/> {t('scrollTopButton')}</button>
+        </div>
       </div>
-    </div>
+      <RiskDatesModal 
+        isOpen={isRiskDatesModalOpen}
+        onClose={() => setIsRiskDatesModalOpen(false)}
+        allRiskDays={result.allRiskDays}
+      />
+    </>
   );
 };

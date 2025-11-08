@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PredictionInput } from '../types';
 import { format, addDays, parseISO, differenceInDays } from 'date-fns';
-import { SparklesIcon, ChevronDownIcon, CrosshairIcon, InfoIcon } from './Icons';
+import { SparklesIcon, ChevronDownIcon, CrosshairIcon, InfoIcon, CalendarIcon } from './Icons';
+import { CalendarDatePicker } from './CalendarDatePicker';
 
 // TypeScript declaration for the Leaflet global variable
 declare const L: any;
@@ -25,6 +26,24 @@ const diseaseKeyMap: Record<string, string> = {
     'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
+// Helper hook to detect clicks outside a component
+const useOnClickOutside = (ref: React.RefObject<HTMLElement>, handler: (event: MouseEvent | TouchEvent) => void) => {
+  useEffect(() => {
+    const listener = (event: MouseEvent | TouchEvent) => {
+      if (!ref.current || ref.current.contains(event.target as Node)) {
+        return;
+      }
+      handler(event);
+    };
+    document.addEventListener('mousedown', listener);
+    document.addEventListener('touchstart', listener);
+    return () => {
+      document.removeEventListener('mousedown', listener);
+      document.removeEventListener('touchstart', listener);
+    };
+  }, [ref, handler]);
+};
+
 
 export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) => {
   const { t } = useTranslation();
@@ -38,6 +57,8 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
   const [selectedDiseases, setSelectedDiseases] = useState<string[]>(ALL_DISEASES);
   const [error, setError] = useState('');
   const [isDiseaseDropdownOpen, setIsDiseaseDropdownOpen] = useState(false);
+  const [activePicker, setActivePicker] = useState<string | null>(null);
+
   
   // Refs for imperative map handling - to avoid re-renders
   const mapRef = useRef<any>(null);
@@ -45,6 +66,19 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const coordsDisplayRef = useRef<HTMLDivElement>(null);
   const diseaseDropdownRef = useRef<HTMLDivElement>(null);
+  const lastAppDateRef = useRef<HTMLDivElement>(null);
+  const plantingDateRef = useRef<HTMLDivElement>(null);
+  const harvestDateRef = useRef<HTMLDivElement>(null);
+
+  useOnClickOutside(lastAppDateRef, () => {
+    if (activePicker === 'lastApplicationDate') setActivePicker(null);
+  });
+  useOnClickOutside(plantingDateRef, () => {
+    if (activePicker === 'plantingDate') setActivePicker(null);
+  });
+  useOnClickOutside(harvestDateRef, () => {
+    if (activePicker === 'harvestDate') setActivePicker(null);
+  });
 
   // Ref to hold the most current coordinates without causing a re-render
   const coordsRef = useRef({
@@ -303,20 +337,35 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         
             {mode === 'forecast' ? (
                 <div className="space-y-6">
-                    <div>
+                    <div ref={lastAppDateRef} className="relative">
                         <div className="flex items-center gap-2 mb-2">
                           <label htmlFor="lastApplicationDate" className="block text-sm font-medium text-slate-700">{t('lastApplicationDateLabel')}</label>
                           <div title={t('lastApplicationDateTooltip')}>
                               <InfoIcon className="w-4 h-4 text-slate-400 cursor-help" />
                           </div>
                         </div>
-                        <input
-                            type="date"
-                            id="lastApplicationDate"
-                            value={lastApplicationDate}
-                            onChange={(e) => setLastApplicationDate(e.target.value)}
-                            className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
-                        />
+                        <div className="relative">
+                            <input
+                                type="text"
+                                id="lastApplicationDate"
+                                readOnly
+                                value={lastApplicationDate ? format(parseISO(lastApplicationDate), 'dd.MM.yyyy') : ''}
+                                onClick={() => setActivePicker(activePicker === 'lastApplicationDate' ? null : 'lastApplicationDate')}
+                                placeholder={t('selectDatePlaceholder')!}
+                                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm cursor-pointer"
+                            />
+                            <CalendarIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
+                        </div>
+                         {activePicker === 'lastApplicationDate' && (
+                            <CalendarDatePicker
+                                selectedDate={lastApplicationDate}
+                                onDateChange={(date) => {
+                                    setLastApplicationDate(date);
+                                    setActivePicker(null);
+                                }}
+                                maxDate={plantingDate}
+                            />
+                        )}
                     </div>
                     <div>
                         <label className="block text-sm font-medium text-slate-700 text-center mb-2">{t('forecastDurationLabel')}</label>
@@ -342,25 +391,53 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
+                    <div ref={plantingDateRef} className="relative">
                         <label htmlFor="plantingDate" className="block text-sm font-medium text-slate-700 mb-1">{t('periodStartLabel')}</label>
-                        <input
-                        type="date"
-                        id="plantingDate"
-                        value={plantingDate}
-                        onChange={(e) => setPlantingDate(e.target.value)}
-                        className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
-                        />
+                        <div className="relative">
+                            <input
+                                type="text"
+                                id="plantingDate"
+                                readOnly
+                                value={plantingDate ? format(parseISO(plantingDate), 'dd.MM.yyyy') : ''}
+                                onClick={() => setActivePicker(activePicker === 'plantingDate' ? null : 'plantingDate')}
+                                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm cursor-pointer"
+                            />
+                            <CalendarIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
+                        </div>
+                         {activePicker === 'plantingDate' && (
+                            <CalendarDatePicker
+                                selectedDate={plantingDate}
+                                onDateChange={(date) => {
+                                    setPlantingDate(date);
+                                    setActivePicker(null);
+                                }}
+                                maxDate={harvestDate}
+                            />
+                        )}
                     </div>
-                    <div>
+                    <div ref={harvestDateRef} className="relative">
                         <label htmlFor="harvestDate" className="block text-sm font-medium text-slate-700 mb-1">{t('periodEndLabel')}</label>
-                        <input
-                        type="date"
-                        id="harvestDate"
-                        value={harvestDate}
-                        onChange={(e) => setHarvestDate(e.target.value)}
-                        className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm"
-                        />
+                        <div className="relative">
+                            <input
+                                type="text"
+                                id="harvestDate"
+                                readOnly
+                                value={harvestDate ? format(parseISO(harvestDate), 'dd.MM.yyyy') : ''}
+                                onClick={() => setActivePicker(activePicker === 'harvestDate' ? null : 'harvestDate')}
+                                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition shadow-sm cursor-pointer"
+                            />
+                            <CalendarIcon className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
+                        </div>
+                        {activePicker === 'harvestDate' && (
+                            <CalendarDatePicker
+                                selectedDate={harvestDate}
+                                onDateChange={(date) => {
+                                    setHarvestDate(date);
+                                    setActivePicker(null);
+                                }}
+                                minDate={plantingDate}
+                            />
+                        )}
                     </div>
                 </div>
             )}

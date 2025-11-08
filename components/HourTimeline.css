@@ -87,6 +87,29 @@
   border-top-color: #fff;
 }
 
+/* For the first few hours, anchor tooltip to the left to prevent overflow */
+.hour-segment-wrapper:nth-child(-n+4) .hour-details-tooltip {
+    left: -10px;
+    transform: translateX(0) translateY(-6px);
+}
+
+.hour-segment-wrapper:nth-child(-n+4) .hour-details-tooltip::after {
+    left: 25px; /* Position arrow under the hour segment */
+}
+
+/* For the last few hours, anchor tooltip to the right */
+.hour-segment-wrapper:nth-last-child(-n+4) .hour-details-tooltip {
+    left: auto;
+    right: -10px;
+    transform: translateX(0) translateY(-6px);
+}
+
+.hour-segment-wrapper:nth-last-child(-n+4) .hour-details-tooltip::after {
+    left: auto;
+    right: 25px; /* Position arrow under the hour segment */
+}
+
+
 @media (max-width: 768px) {
   .timeline-bar {
     border-radius: 4px;
