@@ -1,13 +1,12 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InputForm } from './components/InputForm';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { LoadingSpinner } from './components/LoadingSpinner';
 import { usePredictionEngine } from './hooks/usePredictionEngine';
 import type { PredictionInput, PredictionResult, SprayTreatment } from './types';
-import { LogoIcon, MenuIcon, LogoutIcon } from './components/Icons';
+import { LogoIcon, MenuIcon, ChevronDownIcon } from './components/Icons';
 import { Sidebar } from './components/Sidebar';
-import { LoginScreen } from './components/LoginScreen';
 import { WeatherPage } from './components/pages/WeatherPage';
 import { SummaryPage } from './components/pages/SummaryPage';
 import { IntegratedSystemPage } from './components/pages/IntegratedSystemPage';
@@ -16,38 +15,38 @@ import { DiseaseModelsPage } from './components/pages/DiseaseModelsPage';
 import { RiskGraphPage } from './components/pages/RiskCalendarPage';
 import { InstructionsPage } from './components/pages/InstructionsPage';
 
-type View = 'login' | 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph' | 'instructions';
+type View = 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph' | 'instructions';
+
+// Helper hook to detect clicks outside a component
+const useOnClickOutside = (ref: React.RefObject<HTMLElement>, handler: (event: MouseEvent | TouchEvent) => void) => {
+  useEffect(() => {
+    const listener = (event: MouseEvent | TouchEvent) => {
+      if (!ref.current || ref.current.contains(event.target as Node)) {
+        return;
+      }
+      handler(event);
+    };
+    document.addEventListener('mousedown', listener);
+    document.addEventListener('touchstart', listener);
+    return () => {
+      document.removeEventListener('mousedown', listener);
+      document.removeEventListener('touchstart', listener);
+    };
+  }, [ref, handler]);
+};
+
 
 const App: React.FC = () => {
-  const [currentView, setCurrentView] = useState<View>('login');
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [currentView, setCurrentView] = useState<View>('form');
   const [results, setResults] = useState<PredictionResult | null>(null);
   const { isLoading, error, generatePredictions } = usePredictionEngine();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [selectedCard, setSelectedCard] = useState<(SprayTreatment & {index: number, hourlyData?: any}) | null>(null);
   const { t, i18n } = useTranslation();
+  const [isLangDropdownOpen, setLangDropdownOpen] = useState(false);
+  const langDropdownRef = useRef<HTMLDivElement>(null);
 
-  const handleLogin = (user: string, pass: string): boolean => {
-    if (user === 'admin' && pass === 'password') {
-      setIsLoggedIn(true);
-      setLoginError(null);
-      return true;
-    }
-    setLoginError('loginErrorInvalid');
-    return false;
-  };
-
-  const handleLoginSuccess = () => {
-    setCurrentView('form');
-  };
-
-  const handleLogout = () => {
-    setIsLoggedIn(false);
-    setCurrentView('login');
-    setResults(null);
-    setSidebarOpen(false);
-  };
+  useOnClickOutside(langDropdownRef, () => setLangDropdownOpen(false));
 
   const handleGenerate = useCallback(async (inputs: PredictionInput) => {
     setResults(null);
@@ -75,10 +74,6 @@ const App: React.FC = () => {
   };
 
   const renderContent = () => {
-    if (!isLoggedIn) {
-        return <LoginScreen onLogin={handleLogin} onLoginSuccess={handleLoginSuccess} loginError={loginError ? t(loginError) : null} />;
-    }
-    
     if (isLoading) return <LoadingSpinner />;
 
     if (error) {
@@ -127,41 +122,48 @@ const App: React.FC = () => {
             </h1>
           </div>
           <div className="flex items-center space-x-2">
-            <div className="flex items-center space-x-1 rounded-full bg-slate-200/70 p-1">
-              {(['uk', 'en', 'az'] as const).map((lang) => (
-                <button
-                  key={lang}
-                  onClick={() => i18n.changeLanguage(lang)}
-                  className={`px-3 py-1 text-sm font-semibold rounded-full transition-all duration-300 ${
-                    i18n.language.startsWith(lang) ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-600 hover:bg-white/50'
-                  }`}
-                >
-                  {lang.toUpperCase()}
-                </button>
-              ))}
+            <div className="relative" ref={langDropdownRef}>
+              <button
+                onClick={() => setLangDropdownOpen(prev => !prev)}
+                className="flex items-center space-x-1 rounded-full bg-slate-200/70 p-1 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-300/80 transition-colors"
+              >
+                <span>{i18n.language.toUpperCase()}</span>
+                <ChevronDownIcon className={`w-4 h-4 transition-transform ${isLangDropdownOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {isLangDropdownOpen && (
+                <div className="absolute right-0 mt-2 w-24 bg-white rounded-md shadow-lg z-40 border border-slate-200/80">
+                  <ul className="p-1">
+                    {(['uk', 'en', 'es', 'pt', 'fr', 'kk', 'sw', 'az'] as const).map((lang) => (
+                      <li key={lang}>
+                        <button
+                          onClick={() => {
+                            i18n.changeLanguage(lang);
+                            setLangDropdownOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 text-sm rounded-md transition-colors ${
+                            i18n.language.startsWith(lang) 
+                              ? 'bg-emerald-100 text-emerald-800 font-semibold' 
+                              : 'text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {lang.toUpperCase()}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
-            {isLoggedIn && (
-              <>
-                <button
-                  onClick={handleLogout}
-                  className="p-2 rounded-full text-slate-600 hover:bg-slate-200/70 hover:text-red-600 transition-colors"
-                  aria-label={t('logoutButtonLabel')}
-                  title={t('logoutButtonLabel')}
-                >
-                  <LogoutIcon className="h-6 w-6" />
-                </button>
-                <button
-                  onClick={() => {
-                      setSidebarOpen(true);
-                  }}
-                  className="p-2 rounded-full text-slate-600 hover:bg-slate-200/70 hover:text-emerald-700 transition-colors"
-                  aria-label={t('openMenu')}
-                  title={t('openMenu')}
-                >
-                  <MenuIcon className="h-6 w-6" />
-                </button>
-              </>
-            )}
+            <button
+              onClick={() => {
+                  setSidebarOpen(true);
+              }}
+              className="p-2 rounded-full text-slate-600 hover:bg-slate-200/70 hover:text-emerald-700 transition-colors"
+              aria-label={t('openMenu')}
+              title={t('openMenu')}
+            >
+              <MenuIcon className="h-6 w-6" />
+            </button>
           </div>
         </div>
       </header>
@@ -171,7 +173,7 @@ const App: React.FC = () => {
       <footer className="text-center py-4 text-slate-500 text-sm">
         <p>&copy; {new Date().getFullYear()} {t('headerTitle')}. {t('footerRights')}</p>
       </footer>
-      {isLoggedIn && <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} onNavigate={(view) => { handleNavigate(view); setSidebarOpen(false); }} />}
+      <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} onNavigate={(view) => { handleNavigate(view); setSidebarOpen(false); }} />
     </div>
   );
 };

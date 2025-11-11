@@ -61,6 +61,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate })
               </div>
 
               <div>
+                <h3 className="text-lg font-semibold text-emerald-700 mb-3">{t('sidebarOrderModelTitle')}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                    <Trans
+                        i18nKey="sidebarOrderModelText"
+                        components={[<a href="mailto:lashyn.aleksandr@gmail.com" className="text-emerald-600 hover:underline font-medium" />]}
+                    />
+                </p>
+              </div>
+
+              <div>
                 <h3 className="text-lg font-semibold text-emerald-700 mb-4">{t('contacts')}</h3>
                 <ul className="space-y-3">
                   <li>
