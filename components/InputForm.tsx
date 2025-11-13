@@ -82,8 +82,8 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
 
   // Ref to hold the most current coordinates without causing a re-render
   const coordsRef = useRef({
-    lat: localStorage.getItem('savedLat') || '40.3063',
-    lon: localStorage.getItem('savedLon') || '48.7474'
+    lat: localStorage.getItem('savedLat') || '46.75',
+    lon: localStorage.getItem('savedLon') || '33.36'
   });
 
   useEffect(() => {
@@ -139,7 +139,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
         
         const map = L.map(mapContainerRef.current, {
             center: [initialCoords.lat, initialCoords.lon],
-            zoom: 7,
+            zoom: 10,
             attributionControl: false,
         });
         mapRef.current = map;
@@ -278,7 +278,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
 
     const FormSection: React.FC<{ number: number, title: string, children: React.ReactNode, actions?: React.ReactNode }> = ({ number, title, children, actions }) => (
       <div className="space-y-4 border-t border-slate-200/80 pt-6 first:border-t-0 first:pt-0">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-2">
               <label className="flex items-center gap-3 text-lg font-bold text-slate-800">
                   <span className="flex items-center justify-center w-7 h-7 bg-emerald-600 text-white rounded-full text-sm font-bold flex-shrink-0">{number}</span>
                   {title}
