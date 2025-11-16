@@ -293,7 +293,6 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading }) =
 
   return (
     <div className="bg-white/80 backdrop-blur-xl p-8 rounded-2xl shadow-xl border border-white/30">
-      <h2 className="text-3xl font-bold mb-8 text-center text-emerald-800">{t('formTitle')}</h2>
       <form onSubmit={handleSubmit} className="space-y-8">
         <FormSection 
             number={1} 
