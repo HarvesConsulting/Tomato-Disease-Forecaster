@@ -14,6 +14,8 @@ const diseaseKeyMap: Record<string, string> = {
     'Phytophthora infestans': 'diseaseLateBlight',
     'Botrytis cinerea': 'diseaseGrayMold',
     'Alternaria solani': 'diseaseAlternaria',
+    'Septoria lycopersici': 'diseaseSeptoria',
+    'Colletotrichum spp.': 'diseaseAnthracnose',
     'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
@@ -21,6 +23,8 @@ const diseaseDataKeyMap: Record<string, keyof DailyData> = {
     'Phytophthora infestans': 'condHours',
     'Botrytis cinerea': 'grayMoldFavorableHours',
     'Alternaria solani': 'alternariaFavorableHours',
+    'Septoria lycopersici': 'alternariaFavorableHours',
+    'Colletotrichum spp.': 'alternariaFavorableHours',
     'Xanthomonas campestris': 'bacteriosisFavorableHours',
 };
 
@@ -62,10 +66,31 @@ export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) 
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
 
+  const tomcastDsvByDate = React.useMemo(() => {
+    const map = new Map<string, number>();
+    result.tomcast?.displaySeries.forEach((td) => {
+      map.set(td.periodDate, td.dsv ?? 0);
+    });
+    return map;
+  }, [result.tomcast]);
+
+  const getDiseaseValue = (disease: string, day: DailyData): number => {
+    if (
+      disease === 'Alternaria solani' ||
+      disease === 'Septoria lycopersici' ||
+      disease === 'Colletotrichum spp.'
+    ) {
+      return tomcastDsvByDate.get(day.localDate) ?? 0;
+    }
+    const key = diseaseDataKeyMap[disease];
+    const raw = key ? Number(day[key]) : 0;
+    return Number.isFinite(raw) ? raw : 0;
+  };
+
   // Scales
   const maxHours = hasData ? Math.max(
     ...result.inputs.selectedDiseases.flatMap(disease => 
-      chartData.map(d => Number(d[diseaseDataKeyMap[disease]]))
+      chartData.map(d => getDiseaseValue(disease, d))
     ), 10
   ) : 10;
   const yMax = Math.ceil((maxHours + 1) / 5) * 5;
@@ -94,11 +119,10 @@ export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) 
 
   // Path generator
   const createLinePath = (diseaseName: string) => {
-    const dataKey = diseaseDataKeyMap[diseaseName];
     let path = 'M';
     chartData.forEach((d, i) => {
       const x = xScale(d.date);
-      const y = yScale(Number(d[dataKey]));
+      const y = yScale(getDiseaseValue(diseaseName, d));
       if (!isNaN(x) && !isNaN(y)) {
          path += `${i === 0 ? '' : 'L'}${x.toFixed(2)},${y.toFixed(2)} `;
       }
@@ -132,11 +156,16 @@ export const RiskGraphPage: React.FC<RiskGraphPageProps> = ({ onBack, result }) 
               <li key={disease} className="flex items-center justify-between text-xs">
                 <span className="flex items-center">
                   <span className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: diseaseHexColorMap[disease] }}></span>
-                  {t(diseaseKeyMap[disease])}:
+                  {t(diseaseKeyMap[disease] || disease)}:
                 </span>
-                {/* FIX: Explicitly cast chart data to a string for rendering.
-The property access `dayData[...]` can return a Date object, which React cannot render as a child. This resolves the error on line 143 (actual line 160). */}
-                <span className="font-bold ml-2">{String(dayData[diseaseDataKeyMap[disease]])}</span>
+                <span className="font-bold ml-2">
+                  {getDiseaseValue(disease, dayData)}
+                  {(disease === 'Alternaria solani' ||
+                    disease === 'Septoria lycopersici' ||
+                    disease === 'Colletotrichum spp.')
+                    ? ' DSV'
+                    : ''}
+                </span>
               </li>
             ))}
           </ul>

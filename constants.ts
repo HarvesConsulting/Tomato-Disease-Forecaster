@@ -75,5 +75,11 @@ export const diseaseHexColorMap: Record<string, string> = {
     'Phytophthora infestans': '#EF4444', // red-500
     'Botrytis cinerea': '#8B5CF6', // purple-500
     'Alternaria solani': '#10B981', // emerald-500
+    'Septoria lycopersici': '#0D9488', // teal-600
+    'Colletotrichum spp.': '#D97706', // amber-600
+    'TOMCAST': '#059669', // emerald-600
     'Xanthomonas campestris': '#3B82F6', // blue-500
+    'Pseudomonas syringae pv. tomato': '#0284C7', // sky-600
+    'Passalora fulva': '#65A30D', // lime-600
+    'Leveillula taurica': '#CA8A04', // yellow-600
 };

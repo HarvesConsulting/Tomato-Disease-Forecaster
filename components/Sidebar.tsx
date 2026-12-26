@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation, Trans } from 'react-i18next';
-import { CloseIcon, MailIcon, InstagramIcon, BookOpenIcon } from './Icons';
+import { CloseIcon, MailIcon, InstagramIcon, BookOpenIcon, ChartIcon } from './Icons';
 
-type NavigableView = 'instructions';
+type NavigableView = 'instructions' | 'models' | 'validation';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -47,13 +47,28 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate })
                         <span className="text-sm font-medium">{t('sidebarInstructions')}</span>
                     </button>
                   </li>
+                  <li>
+                    <button onClick={() => onNavigate('models')} className="flex items-center gap-3 text-slate-700 hover:text-emerald-600 transition-colors group w-full text-left">
+                        <ChartIcon className="w-5 h-5 flex-shrink-0 text-slate-500 group-hover:text-emerald-500 transition-colors" />
+                        <span className="text-sm font-medium">{t('diseaseModelsTitle')}</span>
+                    </button>
+                  </li>
+                  <li>
+                    <button onClick={() => onNavigate('validation')} className="flex items-center gap-3 text-slate-700 hover:text-emerald-600 transition-colors group w-full text-left">
+                        <ChartIcon className="w-5 h-5 flex-shrink-0 text-emerald-600 group-hover:text-emerald-500 transition-colors" />
+                        <span className="text-sm font-medium">{t('valNavButton')}</span>
+                    </button>
+                  </li>
                 </ul>
               </div>
 
               <div>
                 <h3 className="text-lg font-semibold text-emerald-700 mb-3">{t('aboutProgram')}</h3>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  <Trans i18nKey="aboutText1" components={[<strong className="text-slate-700"/>]} />
+                  <Trans
+                    i18nKey="aboutText1"
+                    components={[<strong key="about-brand" className="text-slate-700" />]}
+                  />
                 </p>
                 <p className="text-sm text-slate-600 mt-3 leading-relaxed">
                   {t('aboutText2')}
@@ -65,7 +80,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose, onNavigate })
                 <p className="text-sm text-slate-600 leading-relaxed">
                     <Trans
                         i18nKey="sidebarOrderModelText"
-                        components={[<a href="mailto:lashyn.aleksandr@gmail.com" className="text-emerald-600 hover:underline font-medium" />]}
+                        components={[
+                          <a
+                            key="order-email"
+                            href="mailto:lashyn.aleksandr@gmail.com"
+                            className="text-emerald-600 hover:underline font-medium"
+                          />,
+                        ]}
                     />
                 </p>
               </div>

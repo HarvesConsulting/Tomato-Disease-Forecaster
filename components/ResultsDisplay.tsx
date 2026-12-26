@@ -5,6 +5,10 @@ import { format, parseISO, parse, differenceInDays } from 'date-fns';
 import { InfoIcon, RestartIcon, WeatherIcon, SummaryIcon, TxtFileIcon, UpArrowIcon, SparklesIcon, ChartIcon, SortUpIcon, SortDownIcon, DropletIcon, EyeIcon } from './Icons';
 import { RiskDatesModal } from './modals/RiskDatesModal';
 import { diseaseHexColorMap } from '../constants';
+import { formatWeatherWarning } from './pages/WeatherPage';
+import { TomcastSection } from './TomcastSection';
+import { BlitecastSection } from './BlitecastSection';
+import { OtherDiseasesSection } from './OtherDiseasesSection';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
@@ -17,7 +21,12 @@ const diseaseKeyMap: Record<string, string> = {
     'Phytophthora infestans': 'diseaseLateBlight',
     'Botrytis cinerea': 'diseaseGrayMold',
     'Alternaria solani': 'diseaseAlternaria',
+    'Septoria lycopersici': 'diseaseSeptoria',
+    'Colletotrichum spp.': 'diseaseAnthracnose',
     'Xanthomonas campestris': 'diseaseBacteriosis',
+    'Pseudomonas syringae pv. tomato': 'diseaseBacterialSpeck',
+    'Passalora fulva': 'diseaseLeafMold',
+    'Leveillula taurica': 'diseasePowderyMildew',
 };
 
 const StatCard: React.FC<{ icon: React.ReactNode, label: string, value: string | number, valueClass?: string }> = ({ icon, label, value, valueClass = '' }) => (
@@ -55,20 +64,36 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
 
   const uniqueRiskDatesCount = useMemo(() => {
     if (!result.allRiskDays) return 0;
-    const allDates = result.allRiskDays.flatMap(d => d.riskDays.map(rd => format(rd.date, 'yyyy-MM-dd')));
+    const allDates = result.allRiskDays.flatMap(d => d.riskDays.map(rd => rd.localDate || format(rd.date, 'yyyy-MM-dd')));
     return new Set(allDates).size;
   }, [result.allRiskDays]);
+
+  const totalInsufficientDays = useMemo(() => {
+    if (!result.diseaseInsufficientDataDays) return 0;
+    const values = Object.values(result.diseaseInsufficientDataDays) as number[];
+    return Math.max(0, ...values);
+  }, [result.diseaseInsufficientDataDays]);
 
   const handleSort = () => {
     setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
   };
+
+  const formatProductDisplay = (rawProduct: string) =>
+    rawProduct
+      .split(', ')
+      .map((part) =>
+        part === '__TOMCAST_PRELIMINARY_ASSESSMENT__'
+          ? t('tomcastPreliminaryAssessmentLabel')
+          : part
+      )
+      .join(', ');
 
   const handleExportTxt = () => {
     let content = `${t('integratedSystemTitle')}\n\n`;
     sortedData.forEach(item => {
       content += `${t('tableColNum')} ${item.Номер}\n`;
       content += `${t('tableColDate')}: ${item.Дата}\n`;
-      content += `${t('tableColProducts')}: ${item.Препарат}\n`;
+      content += `${t('tableColProducts')}: ${formatProductDisplay(item.Препарат)}\n`;
       content += `${t('tableColDiseases')}: ${item.Хвороби.split(', ').map(d => t(diseaseKeyMap[d.trim()] || d.trim())).join(', ')}\n`;
       content += `----------------------------------\n`;
     });
@@ -95,7 +120,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
 
     const cardDataObject: SprayTreatment = {
         Дата: item.Дата,
-        Препарат: item.Препарат,
+        Препарат: formatProductDisplay(item.Препарат),
         Рекомендація: "—", // Not used in card detail page
         Інтервал: intervalDays,
         'Рекомендовані години': recommendedHours.join(', '),
@@ -143,12 +168,52 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
           <StatCard icon={<DropletIcon className="w-8 h-8 text-blue-600"/>} label={t('dashboardTotalPrecip')} value={`${totalRain.toFixed(1)} mm`} valueClass="text-blue-700"/>
         </div>
         
+        {/* Weather quality / partial-source warnings */}
+        {result.weatherMeta && result.weatherMeta.warnings.length > 0 && (
+          <div className="p-4 bg-amber-50 border-l-4 border-amber-500 text-amber-900 rounded-r-lg text-sm space-y-1">
+            {result.weatherMeta.warnings.map((w, idx) => (
+              <p key={`${w.code}-${idx}`}>{formatWeatherWarning(w, t)}</p>
+            ))}
+          </div>
+        )}
+
+        {/* BLITECAST Section (Phytophthora infestans — Wallin + Hyre) */}
+        {result.blitecast && (
+          <BlitecastSection
+            blitecast={result.blitecast}
+            protection={result.fungicideProtection?.byDisease['Phytophthora infestans']}
+          />
+        )}
+
+        {/* TOMCAST Section (Alternaria solani, Septoria lycopersici, Colletotrichum spp.) */}
+        {result.tomcast && (
+          <TomcastSection
+            tomcast={result.tomcast}
+            hourlyData={result.hourlyData}
+            result={result}
+          />
+        )}
+
+        {/* Other Tomato Disease Models (Validated Marcuzzo + Heuristic Agrometeorological Models) */}
+        {result.otherDiseaseModels && (
+          <OtherDiseasesSection
+            models={result.otherDiseaseModels}
+            fungicideProtection={result.fungicideProtection}
+          />
+        )}
+
         {/* Main Content: Integrated Plan or No Treatments Message */}
         {!hasTreatments ? (
           <div className="text-center py-12 px-6 bg-slate-50 rounded-lg border">
               <SparklesIcon className="w-12 h-12 text-emerald-500 mx-auto mb-4"/>
-              <h3 className="text-xl font-semibold text-slate-700">{t('noTreatmentsTitle')}</h3>
-              <p className="mt-2 text-slate-500 max-w-md mx-auto">{t('noTreatmentsBody')}</p>
+              <h3 className="text-xl font-semibold text-slate-700">
+                {totalInsufficientDays > 0 ? t('insufficientData') : t('noTreatmentsTitle')}
+              </h3>
+              <p className="mt-2 text-slate-500 max-w-md mx-auto">
+                {totalInsufficientDays > 0
+                  ? t('insufficientDataNotice', { count: totalInsufficientDays })
+                  : t('noTreatmentsBody')}
+              </p>
           </div>
         ) : (
           <div>
@@ -181,7 +246,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                     <tr key={item.Номер} className="odd:bg-white even:bg-slate-50/50 hover:bg-emerald-50/50 transition-colors">
                         <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
-                        <td className="px-6 py-4 text-sm text-slate-700">{item.Препарат}</td>
+                        <td className="px-6 py-4 text-sm text-slate-700">{formatProductDisplay(item.Препарат)}</td>
                         <td className="px-6 py-4 text-sm">
                             <div className="flex flex-col gap-1">
                                 {item.Хвороби.split(', ').map(disease => (
@@ -228,7 +293,7 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                         <div className="space-y-3 text-sm pt-3 border-t border-slate-100">
                             <div>
                                 <p className="font-medium text-slate-600">{t('tableColProducts')}:</p>
-                                <p className="text-slate-800">{item.Препарат}</p>
+                                <p className="text-slate-800">{formatProductDisplay(item.Препарат)}</p>
                             </div>
                             <div>
                                 <p className="font-medium text-slate-600">{t('tableColDiseases')}:</p>

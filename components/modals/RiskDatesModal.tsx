@@ -15,6 +15,8 @@ const diseaseKeyMap: Record<string, string> = {
     'Phytophthora infestans': 'diseaseLateBlight',
     'Botrytis cinerea': 'diseaseGrayMold',
     'Alternaria solani': 'diseaseAlternaria',
+    'Septoria lycopersici': 'diseaseSeptoria',
+    'Colletotrichum spp.': 'diseaseAnthracnose',
     'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
@@ -22,6 +24,8 @@ const diseaseDataKeyMap: Record<string, keyof DailyData> = {
     'Phytophthora infestans': 'condHours',
     'Botrytis cinerea': 'grayMoldFavorableHours',
     'Alternaria solani': 'alternariaFavorableHours',
+    'Septoria lycopersici': 'alternariaFavorableHours',
+    'Colletotrichum spp.': 'alternariaFavorableHours',
     'Xanthomonas campestris': 'bacteriosisFavorableHours',
 };
 
@@ -53,8 +57,7 @@ export const RiskDatesModal: React.FC<RiskDatesModalProps> = ({ isOpen, onClose,
 
                         let selectedDayData: DailyData | undefined;
                         if (selectedDateStr) {
-                            const selectedDate = new Date(selectedDateStr);
-                            selectedDayData = diagnostics.find(d => isSameDay(d.date, selectedDate));
+                            selectedDayData = diagnostics.find(d => d.localDate === selectedDateStr || isSameDay(d.date, new Date(selectedDateStr)));
                         }
                         
                         return (
@@ -63,8 +66,9 @@ export const RiskDatesModal: React.FC<RiskDatesModalProps> = ({ isOpen, onClose,
                             {riskDays.length > 0 ? (
                                 <div>
                                     <div className="flex flex-wrap gap-2">
-                                        {riskDays.map(({ date }, index) => {
-                                            const dateKey = `${diseaseName}__${date.toISOString().split('T')[0]}`;
+                                        {riskDays.map(({ date, localDate }, index) => {
+                                            const canonicalDate = localDate || format(date, 'yyyy-MM-dd');
+                                            const dateKey = `${diseaseName}__${canonicalDate}`;
                                             const isSelected = expandedDetailsKey === dateKey;
                                             return (
                                             <button 

@@ -39,8 +39,8 @@ export const InstructionsPage: React.FC<InstructionsPageProps> = ({ onBack }) =>
             </Section>
 
             <Section title={t('inst_step2_title')}>
-                <p><Trans i18nKey="inst_step2_forecast" components={[<strong className="text-slate-800" />]} /></p>
-                <p><Trans i18nKey="inst_step2_archive" components={[<strong className="text-slate-800" />]} /></p>
+                <p><Trans i18nKey="inst_step2_forecast" components={[<strong key="step2-forecast" className="text-slate-800" />]} /></p>
+                <p><Trans i18nKey="inst_step2_archive" components={[<strong key="step2-archive" className="text-slate-800" />]} /></p>
             </Section>
 
             <Section title={t('inst_step3_title')}>

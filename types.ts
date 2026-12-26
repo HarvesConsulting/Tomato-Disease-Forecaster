@@ -1,5 +1,843 @@
 import type React from 'react';
 
+export type WeatherDataSource = 'archive' | 'forecast';
+export type HourlyQualityStatus = 'ok' | 'partial' | 'invalid' | 'missing';
+export type ModelDataStatus = 'ok' | 'insufficient_data';
+export type PrecipitationConsistency = 'consistent' | 'mismatch' | 'unavailable';
+
+export type LeafWetnessMethod = 'rh90' | 'dpd_rain' | 'sensor';
+export type LeafWetnessState = 'wet' | 'dry' | 'unknown';
+export type LeafWetnessReason =
+  | 'rain'
+  | 'probable_dew'
+  | 'retained_wetness'
+  | 'high_humidity'
+  | 'dry'
+  | 'unknown';
+export type LeafWetnessMeasurementSource =
+  | 'estimated_weather_model'
+  | 'confirmed_sensor_measurement';
+
+export interface LeafWetnessConfig {
+  method: LeafWetnessMethod;
+  rhThreshold: number; // default: 90 (%)
+  dpdWetThreshold: number; // default: 1.8 (°C)
+  dpdDryThreshold: number; // default: 2.2 (°C)
+  allowExplicitDpdFallbackToRh90?: boolean; // default: false (never silent)
+}
+
+export interface LeafWetnessSensorReading {
+  timestampUtc: number; // Unix seconds (UTC)
+  isWet: boolean;
+  sensorId?: string;
+  rawValue?: number;
+}
+
+export interface WetPeriod {
+  id: string;
+  startTimestampUtc: number;
+  endTimestampUtc: number;
+  startUtcIso: string;
+  endUtcIso: string;
+  startLocalDate: string;
+  startLocalTime: string;
+  endLocalDate: string;
+  endLocalTime: string;
+  durationHours: number;
+  meanTemperature: number | null;
+  minTemperature: number | null;
+  maxTemperature: number | null;
+  precipitationSum: number | null;
+  dataCompleteness: number; // 0..100%
+  isTruncatedStart: boolean;
+  isTruncatedEnd: boolean;
+  crossesMidnight: boolean;
+  reasons: LeafWetnessReason[];
+  method: LeafWetnessMethod;
+  measurementSource: LeafWetnessMeasurementSource;
+}
+
+export interface DailyLeafWetnessSummary {
+  localDate: string;
+  totalWetHours: number;
+  maxConsecutiveWetHours: number;
+  meanWetTemperature: number | null;
+  minWetTemperature: number | null;
+  maxWetTemperature: number | null;
+  wetPeriodsCount: number;
+  rainWetHours: number;
+  estimatedDewHours: number;
+  highHumidityWetHours: number;
+  unknownWetnessHours: number;
+  dataCompleteness: number;
+  isLwdIncomplete: boolean;
+}
+
+export type DiseaseKey =
+  | 'Phytophthora infestans'
+  | 'Botrytis cinerea'
+  | 'Alternaria solani'
+  | 'Septoria lycopersici'
+  | 'Colletotrichum spp.'
+  | 'Xanthomonas campestris';
+
+export type ExtendedDiseaseKey =
+  | DiseaseKey
+  | 'Pseudomonas syringae pv. tomato'
+  | 'Passalora fulva'
+  | 'Leveillula taurica';
+
+export type ScientificModelTier =
+  | 'validated_model'
+  | 'adapted_model'
+  | 'heuristic_model';
+
+export type CultivationType = 'open_field' | 'greenhouse';
+
+export type CropGrowthStage = 'vegetative' | 'flowering' | 'fruiting';
+
+export interface GreenhouseSensorReading {
+  timestampUtc: number; // Unix seconds (UTC)
+  temperatureC: number | null;
+  relativeHumidity: number | null;
+  leafWetnessState?: LeafWetnessState;
+  sensorId?: string;
+}
+
+export interface CultivationContext {
+  cultivationType: CultivationType;
+  cropStage: CropGrowthStage;
+  overheadIrrigation: boolean;
+  damagedTissuesPresent: boolean;
+  /**
+   * Optional indoor greenhouse sensor readings keyed by UTC Unix seconds.
+   * When cultivationType === 'greenhouse' and readings are absent, outdoor weather is used
+   * with an explicit limited-reliability warning.
+   */
+  greenhouseSensorReadings?: Record<number, GreenhouseSensorReading>;
+}
+
+export type TomcastDiseaseKey =
+  | 'Alternaria solani'
+  | 'Septoria lycopersici'
+  | 'Colletotrichum spp.';
+
+export type TomcastStrategyPreset =
+  | 'intensive'
+  | 'standard'
+  | 'less_intensive'
+  | 'custom';
+
+export type TomcastDayBoundary = 'midnight' | 'cornell_11am';
+
+export type TomcastDailyStatus =
+  | 'ok'
+  | 'outside_model_range'
+  | 'incomplete'
+  | 'unknown';
+
+export type TomcastThresholdStatus =
+  | 'far'
+  | 'accumulating'
+  | 'approaching'
+  | 'reached'
+  | 'incomplete'
+  | 'unknown_baseline';
+
+export type TomcastDataProvenance =
+  | 'confirmed_sensor'
+  | 'historical_model'
+  | 'forecast_model'
+  | 'mixed';
+
+export interface TomcastConfig {
+  strategy: TomcastStrategyPreset;
+  firstApplicationThreshold: number; // default: 35 DSV
+  subsequentApplicationThreshold: number; // default: 15 DSV
+  dayBoundary: TomcastDayBoundary; // default: 'midnight'
+  cropPlantingDate?: string; // 'YYYY-MM-DD'
+  lastTomcastApplicationDate?: string; // 'YYYY-MM-DD'
+  initialAccumulatedDSV?: number | null;
+}
+
+export interface TomcastDailyPeriodInput {
+  periodDate: string; // 'YYYY-MM-DD' in field local timezone
+  dayBoundary: TomcastDayBoundary;
+  wetHours: number;
+  meanWetTemperature: number | null;
+  unknownWetnessHours: number;
+  expectedHours: number;
+  observedHours: number;
+  dataCompleteness: number; // 0..100%
+  isIncomplete: boolean;
+  wetnessMethod: LeafWetnessMethod;
+  provenance: TomcastDataProvenance;
+  isForecast: boolean;
+}
+
+export interface TomcastDailyDSVResult {
+  periodDate: string;
+  dayBoundary: TomcastDayBoundary;
+  wetHours: number;
+  meanWetTemperature: number | null;
+  roundedWetTemperature: number | null;
+  dsv: number | null; // 0..4 when valid; null if incomplete/unknown/outsideModelRange
+  status: TomcastDailyStatus;
+  outsideModelRange: boolean;
+  dataCompleteness: number;
+  unknownWetnessHours: number;
+  wetnessMethod: LeafWetnessMethod;
+  provenance: TomcastDataProvenance;
+  isForecast: boolean;
+  isApplicationDayUncertain?: boolean;
+}
+
+export interface TomcastAccumulatedDay extends TomcastDailyDSVResult {
+  dailyKnownDsvContribution: number;
+  cycleAccumulatedDSV: number;
+  seasonAccumulatedDSV: number;
+  activeThreshold: number;
+  remainingToThreshold: number;
+  thresholdProgress: number; // Real un-clamped % (may exceed 100%)
+  barProgressPercent: number; // Clamped 0..100% for graphical bar only
+  thresholdStatus: TomcastThresholdStatus;
+  isIncompleteAccumulation: boolean;
+}
+
+export interface TomcastThresholdCrossing {
+  alreadyReachedBeforeForecast: boolean;
+  reachedInWindow: boolean;
+  crossingDate: string | null;
+  crossingIsForecast: boolean;
+  crossingDSV: number | null;
+  activeThreshold: number;
+  status: TomcastThresholdStatus;
+}
+
+export interface TomcastConditionalScenario {
+  assumedApplicationDate: string;
+  dailySeries: TomcastAccumulatedDay[];
+  projectedCycleDSV: number;
+  crossingDate: string | null;
+  isConditional: true;
+}
+
+export interface TomcastForecastResult {
+  config: TomcastConfig;
+  selectedTomcastDiseases: TomcastDiseaseKey[];
+  fieldTimeZone: string;
+  dayBoundary: TomcastDayBoundary;
+  wetnessMethod: LeafWetnessMethod;
+  cycleStartDate: string | null;
+  accumulationAnchorType:
+    | 'last_application'
+    | 'crop_planting'
+    | 'manual_initial'
+    | 'unknown_baseline';
+  baselineUnknown: boolean;
+  applicationDayUncertaintyDate: string | null;
+  activeThreshold: number;
+  historicalAccumulatedDSV: number;
+  forecastAddedDSV: number;
+  projectedTotalCycleDSV: number;
+  seasonAccumulatedDSV: number;
+  historicalThresholdProgress: number;
+  projectedThresholdProgress: number;
+  remainingFromHistorical: number;
+  remainingFromProjected: number;
+  currentStatus: TomcastThresholdStatus;
+  projectedStatus: TomcastThresholdStatus;
+  thresholdCrossing: TomcastThresholdCrossing;
+  dailySeries: TomcastAccumulatedDay[];
+  displaySeries: TomcastAccumulatedDay[];
+  conditionalScenario: TomcastConditionalScenario | null;
+  qualitySummary: {
+    totalDays: number;
+    completeDays: number;
+    incompleteDays: number;
+    outsideModelRangeDays: number;
+    hasIncompleteAccumulation: boolean;
+    dataCompletenessPercent: number;
+    provenanceBreakdown: {
+      sensorDays: number;
+      historicalDays: number;
+      forecastDays: number;
+    };
+  };
+}
+
+export type WallinTempBand = '7.2_11.6' | '11.7_15.0' | '15.1_26.6' | 'outside';
+
+export type BlitecastMatrixLevel = -1 | 0 | 1 | 2;
+
+export type BlitecastRiskStatus =
+  | 'confirmed_disease_alert'
+  | 'pre_threshold'
+  | 'first_signal_reached'
+  | 'no_signal'
+  | 'warning'
+  | 'elevated_pressure'
+  | 'high_pressure';
+
+export type BlitecastFirstSignalTrigger =
+  | 'wallin_18_sv'
+  | 'hyre_10_days'
+  | 'both'
+  | null;
+
+export interface BlitecastConfig {
+  /**
+   * Practical start date of crop vegetation (YYYY-MM-DD).
+   * For transplanted tomatoes, seedling transplanting date is used as the practical adaptation start.
+   */
+  vegetationStartDate?: string;
+  /**
+   * Whether Late Blight (Phytophthora infestans) has been confirmed on this field or nearby fields.
+   * When true, the user is warned immediately regardless of accumulated SV or Hyre days.
+   */
+  confirmedLateBlightNearby?: boolean;
+}
+
+export interface WallinHumidityPeriod {
+  id: string;
+  startTimestampUtc: number;
+  endTimestampUtc: number;
+  startLocalDate: string;
+  startLocalTime: string;
+  endLocalDate: string;
+  endLocalTime: string;
+  creditedDate: string;
+  durationHours: number;
+  meanTemperature: number | null;
+  roundedTemperature: number | null;
+  tempBand: WallinTempBand;
+  kFactor: number | null;
+  sv: number | null;
+  crossesMidnight: boolean;
+  isOngoing: boolean; // Unfinished at end of hourly series -> preliminary calculation
+  isPreliminary: boolean;
+  isForecast: boolean;
+  isTruncatedStart: boolean;
+  isTruncatedEnd: boolean;
+  hasMissingTemperature: boolean;
+  missingTempHours: number;
+  status: 'ok' | 'incomplete';
+}
+
+export interface HyreDailyResult {
+  localDate: string;
+  fiveDayAvgTemp: number | null;
+  tenDayRainfallMm: number | null;
+  dailyMinTemp: number | null;
+  isTempConditionMet: boolean | null; // 5d avg < 25.5°C
+  isRainConditionMet: boolean | null; // 10d rain >= 30 mm
+  isMinTempConditionMet: boolean | null; // min temp >= 7.2°C
+  isFavorable: boolean;
+  status: 'favorable' | 'unfavorable' | 'incomplete';
+  cumulativeFavorableDays: number;
+  consecutiveFavorableDays: number;
+  isForecast: boolean;
+}
+
+export interface BlitecastMatrixResult {
+  level: BlitecastMatrixLevel;
+  status: 'no_signal' | 'warning' | 'elevated_pressure' | 'high_pressure';
+  last7DaysSV: number;
+  last7DaysHyreFavorableDays: number;
+  historicalSprayIntervalDays: 7 | 5 | null; // Historical 1975 potato reference only, never modern fungicide advice
+}
+
+export interface BlitecastDailyPoint {
+  localDate: string;
+  isForecast: boolean;
+  dailySV: number;
+  dailyPreliminarySV: number;
+  hasPreliminaryPeriod: boolean;
+  cumulativeSV: number;
+  periodsEndingToday: number;
+  hyre: HyreDailyResult;
+  last7DaysSV: number;
+  last7DaysHyreFavorableDays: number;
+  firstSignalActive: boolean;
+  matrixResult: BlitecastMatrixResult | null;
+  hasIncompleteData: boolean;
+}
+
+export interface BlitecastForecastResult {
+  config: BlitecastConfig;
+  fieldTimeZone: string;
+  effectiveStartDate: string;
+  vegetationStartMissing: boolean;
+  confirmedLateBlightNearby: boolean;
+
+  // Threshold constants
+  wallinThresholdSV: 18;
+  hyreThresholdDays: 10;
+
+  // Historical vs forecast separated seasonal totals (NEVER reset on fungicide sprays)
+  historicalCumulativeSV: number;
+  forecastAddedSV: number;
+  projectedCumulativeSV: number;
+  wallinProgressBarPercent: number; // Clamped 0..100% for graphical bar only (NOT infection probability)
+
+  historicalHyreFavorableDays: number;
+  projectedHyreFavorableDays: number;
+  historicalConsecutiveHyreDays: number;
+  projectedConsecutiveHyreDays: number;
+  maxConsecutiveHyreDays: number;
+
+  // Rolling 7-day metrics (current observed & end-of-forecast projected)
+  currentLast7DaysSV: number;
+  currentLast7DaysHyreDays: number;
+  projectedLast7DaysSV: number;
+  projectedLast7DaysHyreDays: number;
+
+  // First signal & symptom window (7–14 days, NOT a waiting period before protection)
+  firstSignalReached: boolean;
+  firstSignalAlreadyReachedBeforeForecast: boolean;
+  firstSignalDate: string | null;
+  firstSignalIsForecast: boolean;
+  firstSignalTrigger: BlitecastFirstSignalTrigger;
+  symptomWindowStartDate: string | null;
+  symptomWindowEndDate: string | null;
+
+  // Post-first-signal matrix results
+  currentMatrixResult: BlitecastMatrixResult | null;
+  projectedMatrixResult: BlitecastMatrixResult | null;
+
+  // Overall status & explanation key
+  currentRiskStatus: BlitecastRiskStatus;
+  projectedRiskStatus: BlitecastRiskStatus;
+  explanationCode:
+    | 'confirmed_nearby'
+    | 'high_pressure'
+    | 'elevated_pressure'
+    | 'post_alert_warning'
+    | 'post_alert_no_signal'
+    | 'first_signal_wallin'
+    | 'first_signal_hyre'
+    | 'first_signal_both'
+    | 'pre_threshold_monitoring';
+
+  // Last RH >= 90% period diagnostics
+  lastHumidityPeriod: WallinHumidityPeriod | null;
+  wallinPeriods: WallinHumidityPeriod[];
+
+  // Daily series (full season from effectiveStartDate and display window)
+  dailySeries: BlitecastDailyPoint[];
+  displaySeries: BlitecastDailyPoint[];
+
+  // Data quality & reliability tracking
+  qualitySummary: {
+    hasIncompleteHistory: boolean;
+    historyStartsAfterVegetationDate: boolean;
+    earliestAvailableDate: string | null;
+    missingHourlyGapsCount: number;
+    totalMissingHours: number;
+    unknownHumidityHours: number;
+    incompleteHyreDaysCount: number;
+    incompleteWallinPeriodsCount: number;
+    hasOngoingPreliminaryPeriod: boolean;
+    warnings: (
+      | 'VEGETATION_START_MISSING'
+      | 'INCOMPLETE_HISTORY_COVERAGE'
+      | 'MISSING_HOURLY_DATA'
+      | 'INCOMPLETE_HYRE_WINDOW'
+      | 'ONGOING_PRELIMINARY_PERIOD'
+    )[];
+  };
+}
+
+export type BacterialSpotThresholdPreset = 0.05 | 0.1 | 0.15 | 0.25;
+
+export interface BacterialSpotConfig {
+  threshold: BacterialSpotThresholdPreset; // default: 0.15 (experimental starting threshold)
+  vegetationStartDate?: string;
+  lastConfirmedApplicationDate?: string;
+}
+
+export interface BacterialSpotDailyPoint {
+  localDate: string;
+  isForecast: boolean;
+  meanTempC: number | null;
+  leafWetnessHours: number | null;
+  dailySE: number | null;
+  cycleAccumulatedSE: number;
+  seasonAccumulatedSE: number; // Never resets during season
+  isExtrapolated: boolean; // Outside experimental matrix (T: 15..30°C, H: 6..48h)
+  outsideModelRange: boolean; // T <= 8°C or T >= 32°C -> 0 with flag
+  isConfirmedApplicationDay: boolean;
+  status: 'ok' | 'outside_model_range' | 'incomplete';
+}
+
+export interface BacterialSpotForecastResult {
+  modelId: 'bacterial_spot_marcuzzo_2009';
+  scientificTier: 'validated_model';
+  config: BacterialSpotConfig;
+  cultivationType: CultivationType;
+  usesIndoorSensorData: boolean;
+  activeThreshold: BacterialSpotThresholdPreset;
+  effectiveStartDate: string;
+  cycleStartDate: string;
+  historicalCycleSE: number;
+  forecastAddedSE: number;
+  projectedCycleSE: number;
+  seasonAccumulatedSE: number; // Never resets
+  thresholdReached: boolean;
+  thresholdAlreadyReachedBeforeForecast: boolean;
+  thresholdCrossingDate: string | null;
+  thresholdCrossingIsForecast: boolean;
+  trend: 'increasing' | 'stable';
+  dailySeries: BacterialSpotDailyPoint[];
+  displaySeries: BacterialSpotDailyPoint[];
+  reasonCodes: string[];
+  scientificSources: string[];
+  qualitySummary: {
+    dataCompletenessPercent: number;
+    incompleteDaysCount: number;
+    extrapolatedDaysCount: number;
+    outsideModelRangeDaysCount: number;
+    hasIncompleteHistory: boolean;
+    warnings: string[];
+  };
+}
+
+export interface HeuristicThresholdsConfig {
+  bacterialSpeck48hHours: number; // default: 12
+  botrytis48hHours: number;       // default: 10
+  leafMold48hHours: number;       // default: 12
+  powderyMildew48hHours: number;  // default: 16
+}
+
+export type HeuristicRiskLevel = 'low' | 'moderate' | 'elevated';
+
+export interface BacterialSpeckForecastResult {
+  modelId: 'bacterial_speck_heuristic';
+  scientificTier: 'heuristic_model';
+  cultivationType: CultivationType;
+  usesIndoorSensorData: boolean;
+  overheadIrrigation: boolean;
+  warningThreshold48h: number;
+  currentFavorable24h: number;
+  currentFavorable48h: number;
+  currentFavorable72h: number;
+  projectedPeakFavorable24h: number;
+  projectedPeakFavorable48h: number;
+  projectedPeakFavorable72h: number;
+  optimalHours48h: number;
+  rainSplashHours72h: number;
+  maxContinuousWetHours: number;
+  latestContinuousWetHours: number;
+  currentLevel: HeuristicRiskLevel;
+  projectedLevel: HeuristicRiskLevel;
+  trend: 'increasing' | 'decreasing' | 'stable';
+  reasonCodes: string[];
+  scientificSources: string[];
+  qualitySummary: {
+    dataCompletenessPercent: number;
+    missingOrUnknownHours: number;
+    hasIncompleteData: boolean;
+    warnings: string[];
+  };
+}
+
+export interface BotrytisForecastResult {
+  modelId: 'botrytis_heuristic';
+  scientificTier: 'heuristic_model';
+  cultivationType: CultivationType;
+  usesIndoorSensorData: boolean;
+  cropStage: CropGrowthStage;
+  damagedTissuesPresent: boolean;
+  warningThreshold48h: number;
+  currentWet18to24_24h: number;
+  currentWet18to24_48h: number;
+  projectedPeakWet18to24_24h: number;
+  projectedPeakWet18to24_48h: number;
+  condensationHours48h: number;
+  highRhHours48h: number;
+  maxContinuousWetHours: number;
+  latestContinuousWetHours: number;
+  currentLevel: HeuristicRiskLevel;
+  projectedLevel: HeuristicRiskLevel;
+  trend: 'increasing' | 'decreasing' | 'stable';
+  reasonCodes: string[];
+  scientificSources: string[];
+  qualitySummary: {
+    dataCompletenessPercent: number;
+    missingOrUnknownHours: number;
+    hasIncompleteData: boolean;
+    warnings: string[];
+  };
+}
+
+export interface LeafMoldForecastResult {
+  modelId: 'leaf_mold_heuristic';
+  scientificTier: 'heuristic_model';
+  cultivationType: CultivationType;
+  usesIndoorSensorData: boolean;
+  warningThreshold48h: number;
+  currentRh85Hours24h: number;
+  currentRh85Hours48h: number;
+  currentRh85Hours72h: number;
+  currentFavorable24h: number; // RH >= 85% & 20–25°C
+  currentFavorable48h: number;
+  currentFavorable72h: number;
+  projectedPeakFavorable24h: number;
+  projectedPeakFavorable48h: number;
+  projectedPeakFavorable72h: number;
+  maxContinuousHighRhHours: number;
+  latestContinuousHighRhHours: number;
+  currentLevel: HeuristicRiskLevel;
+  projectedLevel: HeuristicRiskLevel;
+  trend: 'increasing' | 'decreasing' | 'stable';
+  reasonCodes: string[];
+  scientificSources: string[];
+  qualitySummary: {
+    dataCompletenessPercent: number;
+    missingOrUnknownHours: number;
+    hasIncompleteData: boolean;
+    warnings: string[];
+  };
+}
+
+export interface PowderyMildewForecastResult {
+  modelId: 'powdery_mildew_indicators';
+  scientificTier: 'heuristic_model';
+  cultivationType: CultivationType;
+  usesIndoorSensorData: boolean;
+  cropStage: CropGrowthStage;
+  warningThreshold48h: number;
+  currentFavorable24h: number;
+  currentFavorable48h: number;
+  currentFavorable72h: number;
+  projectedPeakFavorable24h: number;
+  projectedPeakFavorable48h: number;
+  projectedPeakFavorable72h: number;
+  optimalWarmModerateRhHours48h: number;
+  maxContinuousFavorableHours: number;
+  meanWindowTempC: number | null;
+  meanWindowRh: number | null;
+  currentLevel: HeuristicRiskLevel;
+  projectedLevel: HeuristicRiskLevel;
+  trend: 'increasing' | 'decreasing' | 'stable';
+  reasonCodes: string[];
+  scientificSources: string[];
+  qualitySummary: {
+    dataCompletenessPercent: number;
+    missingOrUnknownHours: number;
+    hasIncompleteData: boolean;
+    warnings: string[];
+  };
+}
+
+export interface OtherDiseasesForecastBundle {
+  bacterialSpot?: BacterialSpotForecastResult | null;
+  bacterialSpeck?: BacterialSpeckForecastResult | null;
+  botrytis?: BotrytisForecastResult | null;
+  leafMold?: LeafMoldForecastResult | null;
+  powderyMildew?: PowderyMildewForecastResult | null;
+}
+
+export type FungicideMobility =
+  | 'contact'
+  | 'translaminar'
+  | 'systemic_acropetal'
+  | 'systemic_ambimobile'
+  | 'mixed'
+  | 'unknown';
+
+export type FungicideApplicationStatus = 'planned' | 'executed';
+
+export type FungicideParameterSource =
+  | 'manual_label'
+  | 'harvest_consulting_catalog'
+  | 'migrated_legacy_date'
+  | 'unknown';
+
+export type FungicideEvaluationMode = 'basic' | 'experimental';
+
+export type ProtectionBasicStatus =
+  | 'active'
+  | 'approaching_end'
+  | 'expired'
+  | 'unknown_duration'
+  | 'no_application';
+
+export type ProtectionInfectionRiskLevel = 'high' | 'moderate' | 'low' | 'unknown';
+
+export interface FungicideApplicationEntry {
+  id: string;
+  applicationDate: string; // 'YYYY-MM-DD' in field local timezone
+  applicationTime?: string | null; // Optional 'HH:mm' in field local timezone
+  productName: string;
+  activeIngredients: string[];
+  targetDiseases: ExtendedDiseaseKey[];
+  mobility: FungicideMobility;
+  expectedProtectionDays: number | null; // Per label; never fabricated
+  rainfastnessHours: number | null; // Time required for binding/absorption per label
+  minRetreatmentIntervalDays: number | null;
+  preHarvestIntervalDays: number | null; // PHI (строк очікування)
+  maxApplicationsPerSeason?: number | null;
+  fracGroups: string[];
+  status: FungicideApplicationStatus;
+  parameterSource: FungicideParameterSource;
+  notes?: string;
+  /**
+   * Optional experimental parameters — strictly user/catalog supplied, never fabricated.
+   * NOTE: experimentalHalfLifeDays is a protective-index decay parameter, NOT chemical a.i. half-life.
+   */
+  experimentalHalfLifeDays?: number | null;
+  experimentalR50Mm?: number | null;
+  laiAtApplication?: number | null;
+}
+
+/**
+ * Architectural contract for future Harvest Consulting crop protection product catalog integration.
+ */
+export interface FungicideProductCatalogEntry {
+  catalogId: string;
+  source: 'harvest_consulting_catalog';
+  productName: string;
+  activeIngredients: string[];
+  targetDiseases: ExtendedDiseaseKey[];
+  mobility: FungicideMobility;
+  expectedProtectionDays: number | null;
+  rainfastnessHours: number | null;
+  minRetreatmentIntervalDays: number | null;
+  preHarvestIntervalDays: number | null;
+  maxApplicationsPerSeason: number | null;
+  fracGroups: string[];
+  experimentalHalfLifeDays?: number | null;
+  experimentalR50Mm?: number | null;
+  labelRevisionDate?: string;
+}
+
+export interface FungicideCatalogProvider {
+  providerName: string;
+  searchProducts: (query: string) => Promise<FungicideProductCatalogEntry[]>;
+  getProductById: (catalogId: string) => Promise<FungicideProductCatalogEntry | null>;
+}
+
+export interface FungicideProtectionConfig {
+  evaluationMode: FungicideEvaluationMode;
+  currentLai?: number | null;
+  plannedHarvestDate?: string | null;
+  confirmedDiseaseSymptoms?: Partial<Record<ExtendedDiseaseKey, boolean>>;
+}
+
+export interface FungicideRainAnalysis {
+  rainBeforeRainfastnessMm: number | null;
+  rainAfterRainfastnessMm: number | null;
+  totalAccumulatedRainMm: number;
+  observedRainMm: number;
+  forecastRainMm: number;
+  maxHourlyIntensityMmPerHr: number;
+  rainEventCount: number;
+  rainStartedBeforeRainfastness: boolean;
+  hasMissingRainHours: boolean;
+}
+
+export interface FungicideSolarAnalysis {
+  accumulatedSolarWhPerM2: number;
+  accumulatedSolarMjPerM2: number;
+  observedSolarMjPerM2: number;
+  forecastSolarMjPerM2: number;
+  validRadiationHours: number;
+  missingRadiationHours: number;
+}
+
+export interface ExperimentalProtectionIndexResult {
+  isExperimental: true;
+  canComputeFullPI: boolean;
+  pi: number | null; // 0..100 when all required params known, else null
+  kt: number | null; // 0..1
+  kr: number | null; // 0..1
+  kg: number | null; // 0..1
+  missingParameters: string[];
+}
+
+export interface FungicideComplianceStatus {
+  minIntervalDays: number | null;
+  daysUntilMinIntervalMet: number | null;
+  minIntervalViolatedIfSprayedNow: boolean;
+  preHarvestIntervalDays: number | null;
+  phiSafeIfSprayedNow: boolean | null;
+  seasonProductApplicationsCount: number;
+  maxApplicationsPerSeason: number | null;
+  maxApplicationsReached: boolean;
+  recentFracGroups: string[];
+  consecutiveSameFracWarning: boolean;
+  missingLabelFields: string[];
+}
+
+export type ProtectionRecommendationActionCode =
+  | 'CONFIRMED_SYMPTOMS_URGENT_REVIEW'
+  | 'HIGH_RISK_UNPROTECTED_EVALUATE'
+  | 'HIGH_RISK_PROTECTION_ENDING_EVALUATE'
+  | 'HIGH_RISK_CHECK_CONSTRAINTS'
+  | 'MODERATE_RISK_MONITOR'
+  | 'PROTECTED_MONITOR'
+  | 'LOW_RISK_NO_ACTION_NEEDED'
+  | 'INCOMPLETE_DATA_VERIFY';
+
+export interface ProtectionActionRecommendation {
+  actionCode: ProtectionRecommendationActionCode;
+  severity: 'critical' | 'warning' | 'caution' | 'info';
+  infectionRiskLevel: ProtectionInfectionRiskLevel;
+  reasonCodes: string[];
+  constraintWarningCodes: string[];
+  confirmedSymptomsPresent: boolean;
+}
+
+export interface DiseaseProtectionTimelinePoint {
+  localDate: string;
+  dataSource: 'observed' | 'forecast';
+  infectionRiskIndex: number | null; // 0..100 visual risk level; never lowered by fungicide
+  infectionRiskLevel: ProtectionInfectionRiskLevel;
+  actualProtectionStatus: ProtectionBasicStatus;
+  plannedScenarioProtectionStatus: ProtectionBasicStatus;
+  actualActiveProtection: boolean;
+  plannedScenarioActiveProtection: boolean;
+  executedApplicationOnDay: boolean;
+  plannedApplicationOnDay: boolean;
+  dailyRainMm: number;
+}
+
+export interface DiseaseProtectionEvaluation {
+  disease: ExtendedDiseaseKey;
+  infectionRiskLevel: ProtectionInfectionRiskLevel;
+  lastExecutedApplication: FungicideApplicationEntry | null;
+  nextPlannedApplication: FungicideApplicationEntry | null;
+  totalExecutedApplicationsForDisease: number;
+  daysSinceApplication: number | null;
+  expectedProtectionEndDate: string | null;
+  remainingProtectionDays: number | null;
+  basicStatus: ProtectionBasicStatus;
+  forecastScenarioStatus: ProtectionBasicStatus;
+  rainAnalysis: FungicideRainAnalysis | null;
+  solarAnalysis: FungicideSolarAnalysis | null;
+  experimentalIndex: ExperimentalProtectionIndexResult | null;
+  compliance: FungicideComplianceStatus;
+  recommendation: ProtectionActionRecommendation;
+  warningCodes: string[];
+  parameterReliability: {
+    source: FungicideParameterSource;
+    completenessLabel: 'complete' | 'partial' | 'unknown';
+    missingFields: string[];
+  };
+  dailyTimeline: DiseaseProtectionTimelinePoint[];
+}
+
+export interface FungicideProtectionSummary {
+  evaluationMode: FungicideEvaluationMode;
+  referenceDate: string;
+  journalEntriesCount: number;
+  executedCount: number;
+  plannedCount: number;
+  migratedFromLegacyDate: boolean;
+  byDisease: Partial<Record<ExtendedDiseaseKey, DiseaseProtectionEvaluation>>;
+}
+
 export interface PredictionInput {
   lat: number;
   lon: number;
@@ -8,65 +846,212 @@ export interface PredictionInput {
   selectedDiseases: string[];
   mode: 'forecast' | 'archive';
   lastApplicationDate?: string;
+  leafWetnessConfig?: LeafWetnessConfig;
+  tomcastConfig?: Partial<TomcastConfig>;
+  blitecastConfig?: Partial<BlitecastConfig>;
+  cultivationContext?: Partial<CultivationContext>;
+  bacterialSpotConfig?: Partial<BacterialSpotConfig>;
+  heuristicThresholds?: Partial<HeuristicThresholdsConfig>;
+  fungicideJournal?: FungicideApplicationEntry[];
+  fungicideProtectionConfig?: Partial<FungicideProtectionConfig>;
+}
+
+export interface WeatherWarning {
+  code:
+    | 'ARCHIVE_SOURCE_UNAVAILABLE'
+    | 'FORECAST_SOURCE_UNAVAILABLE'
+    | 'ARCHIVE_DELAY_GAP'
+    | 'MISSING_HOURS'
+    | 'INCOMPLETE_DATA'
+    | 'PRECIPITATION_MISMATCH'
+    | 'ARCHIVE_FUTURE_CLAMPED';
+  source?: WeatherDataSource;
+  periodStart?: string; // 'YYYY-MM-DD'
+  periodEnd?: string;   // 'YYYY-MM-DD'
+  details?: string;
+  count?: number;
+}
+
+export interface MissingHourRange {
+  startUtcIso: string;
+  endUtcIso: string;
+  missingHours: number;
+}
+
+export interface WeatherMetadata {
+  timezone: string;
+  timezoneAbbreviation: string;
+  utcOffsetSeconds: number;
+  latitude: number;
+  longitude: number;
+  sourcesUsed: WeatherDataSource[];
+  fetchedAtUtc: string;
+  fieldToday: string; // 'YYYY-MM-DD' in field local timezone
+  contextPeriod: {
+    startDate: string;
+    endDate: string;
+  } | null;
+  requestedPeriod: {
+    startDate: string;
+    endDate: string;
+  };
+  leafWetnessConfig?: LeafWetnessConfig;
+  units: {
+    temperature: '°C';
+    humidity: '%';
+    dewPoint: '°C';
+    precipitation: 'mm';
+    rain: 'mm';
+    windSpeed: 'km/h';
+    windGusts: 'km/h';
+    shortwaveRadiation: 'W/m²';
+    vapourPressureDeficit: 'kPa';
+  };
+  qualitySummary: {
+    totalExpectedHours: number;
+    totalObservedHours: number;
+    totalValidCoreHours: number;
+    completenessPercent: number;
+    duplicateRecordsRemoved: number;
+    missingHoursCount: number;
+    missingRanges: MissingHourRange[];
+    invalidValuesCount: number;
+    insufficientDataDaysCount: number;
+    precipitationMismatchDays: string[];
+  };
+  warnings: WeatherWarning[];
 }
 
 export interface DailyData {
   date: Date;
-  wetHours: number;
+  localDate: string; // 'YYYY-MM-DD' in field local timezone
+  wetHours: number; // Synchronized with totalWetHours from selected LWD method
   condHours: number; // For late blight
   grayMoldFavorableHours: number;
   alternariaFavorableHours: number;
   bacteriosisFavorableHours: number;
   rain?: number;
+
+  // Extended daily aggregates (Stage 1)
+  minTemp: number | null;
+  maxTemp: number | null;
+  avgTemp: number | null;
+  minHumidity: number | null;
+  maxHumidity: number | null;
+  avgHumidity: number | null;
+  precipitationSum: number | null;
+  apiDailyPrecipitationSum: number | null;
+  precipitationConsistency: PrecipitationConsistency;
+  precipitationDiscrepancyMm: number | null;
+  rh90Hours: number; // Kept strictly separate from totalWetHours for future BLITECAST
+  rainHours: number;
+  expectedHours: number;
+  observedHours: number;
+  validCoreHours: number;
+  completenessPercent: number;
+  isContextDay?: boolean;
+  modelDataStatus: Record<DiseaseKey, ModelDataStatus>;
+
+  // Daily Leaf Wetness Duration metrics (Stage 2)
+  totalWetHours: number;
+  maxConsecutiveWetHours: number;
+  meanWetTemperature: number | null;
+  minWetTemperature: number | null;
+  maxWetTemperature: number | null;
+  wetPeriodsCount: number;
+  rainWetHours: number;
+  estimatedDewHours: number;
+  highHumidityWetHours: number;
+  unknownWetnessHours: number;
+  dataCompleteness: number;
+  isLwdIncomplete: boolean;
 }
 
 export interface HourlyData {
+  // Canonical UTC & field local timestamps
+  timestampUtc: number; // Unix seconds (UTC)
+  timestampUtcIso: string;
+  localDate: string; // 'YYYY-MM-DD' in field local timezone
+  localHour: number; // 0..23 in field local timezone
+  localMinute: number; // 0..59 in field local timezone
+  localTimeLabel: string; // 'HH:mm' in field local timezone
+
+  // Legacy-compatible fields
   date: Date;
   hour: number;
-  temperature: number;
-  humidity: number;
-  windspeed: number;
-  precipitation: number;
+
+  // Meteorological parameters (null when missing/invalid; never auto-replaced with 0)
+  temperature: number | null;
+  humidity: number | null;
+  dewPoint: number | null;
+  precipitation: number | null;
+  rain: number | null;
+  windspeed: number | null;
+  windSpeed: number | null;
+  windGusts: number | null;
+  shortwaveRadiation: number | null;
+  vapourPressureDeficit: number | null;
+
+  // Provenance & Quality Control
+  source: WeatherDataSource;
+  quality: HourlyQualityStatus;
+  dataQuality: HourlyQualityStatus;
+  qualityIssues: string[];
+  isContextPeriod?: boolean;
+
+  // Leaf Wetness Duration fields (Stage 2)
+  leafWetnessState: LeafWetnessState;
+  leafWetnessReason: LeafWetnessReason;
+  wetnessMethod: LeafWetnessMethod;
+  dewPointDepression: number | null;
+  consecutiveWetHours: number;
+  wetPeriodId: string | null;
+  measurementSource: LeafWetnessMeasurementSource;
 }
 
 export interface RainData {
-    date: Date;
-    rain: number;
+  date: Date;
+  localDate: string;
+  rain: number;
+  precipitationSum?: number | null;
 }
 
 export interface SprayTreatment {
   Дата: string;
+  localDate?: string;
   Препарат: string;
-  // FIX: Using React.ReactNode instead of JSX.Element to avoid issues with the JSX namespace not being found.
   Рекомендація: React.ReactNode;
   Інтервал: number;
   'Рекомендовані години': string;
   backData: {
     rain: number;
     condHours: number;
+    hasInsufficientData?: boolean;
   };
 }
 
 export interface IntegratedTreatment {
   Номер: number;
   Дата: string;
+  localDate?: string;
   Препарат: string;
-  // FIX: Using React.ReactNode instead of JSX.Element to avoid issues with the JSX namespace not being found.
   Рекомендація: React.ReactNode[];
   backData: {
     rain: number;
     condHours: number;
+    hasInsufficientData?: boolean;
   };
   Хвороби: string;
 }
 
 export interface DiseaseSummary {
-    name: string;
-    riskDates: (Date | string)[];
+  name: string;
+  riskDates: (Date | string)[];
 }
 
 export interface RiskDay {
   date: Date;
+  localDate?: string;
   favorableHours: number;
 }
 
@@ -79,9 +1064,310 @@ export interface PredictionResult {
   }[];
   integratedSystem: IntegratedTreatment[];
   diagnostics: DailyData[];
+  contextDiagnostics?: DailyData[];
   rainDaily: RainData[];
   hourlyData: HourlyData[];
+  wetPeriods?: WetPeriod[];
   suitableHours: Record<string, string[]>;
   diseaseRiskDays: Record<string, number>;
+  diseaseInsufficientDataDays?: Record<string, number>;
   allRiskDays: { diseaseName: string; riskDays: RiskDay[] }[];
+  weatherMeta?: WeatherMetadata;
+  tomcast?: TomcastForecastResult | null;
+  blitecast?: BlitecastForecastResult | null;
+  otherDiseaseModels?: OtherDiseasesForecastBundle | null;
+  fungicideProtection?: FungicideProtectionSummary | null;
+}
+
+// ============================================================================
+// Stage 7: Historical Testing & Field Validation System Types
+// ============================================================================
+
+export type CultivationTypeOption = 'open_field' | 'protected_greenhouse' | 'high_tunnel';
+
+export type HistoricalAnalysisMode = 'retrospective_historical' | 'point_in_time_forecast';
+
+export type DatasetSplitRole = 'unassigned' | 'calibration' | 'validation';
+
+export type FieldObservationStatus = 'no_symptoms' | 'suspected' | 'confirmed';
+
+export type DiseaseSeverityScale = 'percent_0_100' | 'scale_0_5';
+
+export interface FieldProfile {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  defaultHybrid?: string;
+  defaultCultivationType: CultivationTypeOption;
+}
+
+export interface FieldObservationPhoto {
+  id: string;
+  name: string;
+  dataUrl: string;
+  addedAtIso: string;
+}
+
+export interface FieldObservation {
+  id: string;
+  fieldId: string;
+  date: string; // 'YYYY-MM-DD'
+  time?: string; // Optional 'HH:mm'
+  crop: string;
+  hybrid: string;
+  growthStage: CropGrowthStage;
+  disease: ExtendedDiseaseKey;
+  diagnosisStatus: FieldObservationStatus;
+  inspectedPlants: number | null;
+  affectedPlants: number | null;
+  /** DiseaseIncidence = affectedPlants / inspectedPlants * 100 (NEVER equated with severity) */
+  diseaseIncidencePercent: number | null;
+  /** Separate severity assessment (NEVER merged with incidence) */
+  severityScore: number | null;
+  severityScale: DiseaseSeverityScale;
+  photos: FieldObservationPhoto[];
+  agronomistComment: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+}
+
+export interface FieldObservationValidationError {
+  field: string;
+  code:
+    | 'INVALID_DATE'
+    | 'INVALID_FIELD'
+    | 'INVALID_DISEASE'
+    | 'INVALID_STATUS'
+    | 'INVALID_INSPECTED_PLANTS'
+    | 'INVALID_AFFECTED_PLANTS'
+    | 'AFFECTED_EXCEEDS_INSPECTED'
+    | 'INVALID_SEVERITY';
+  message: string;
+}
+
+export interface HistoricalSeasonConfig {
+  fieldId: string;
+  fieldName: string;
+  lat: number;
+  lon: number;
+  year: number;
+  plantingDate: string; // Seedling transplanting date 'YYYY-MM-DD'
+  endDate: string; // Vegetation end date 'YYYY-MM-DD'
+  displayStartDate?: string; // Optional display sub-window start (NEVER resets seasonal indices)
+  displayEndDate?: string; // Optional display sub-window end (NEVER resets seasonal indices)
+  hybrid: string;
+  cultivationType: CultivationTypeOption;
+  selectedDiseases: ExtendedDiseaseKey[];
+  analysisMode: HistoricalAnalysisMode;
+  /** Required for 'point_in_time_forecast'; strictly forbids using weather after this date */
+  forecastAsOfDate?: string;
+  datasetSplitRole: DatasetSplitRole;
+  leafWetnessConfig?: LeafWetnessConfig;
+  tomcastConfig?: Partial<TomcastConfig>;
+  blitecastConfig?: Partial<BlitecastConfig>;
+  bacterialSpotConfig?: Partial<BacterialSpotConfig>;
+  heuristicThresholds?: Partial<HeuristicThresholdsConfig>;
+  fungicideProtectionConfig?: Partial<FungicideProtectionConfig>;
+}
+
+export interface ExperimentalCalibrationParams {
+  tomcastFirstThreshold?: number;
+  tomcastSubsequentThreshold?: number;
+  blitecastWallinThresholdSV?: number;
+  blitecastHyreThresholdDays?: number;
+  bacterialSpotThresholdSE?: number;
+  bacterialSpeck48hHours?: number;
+  botrytis48hHours?: number;
+  leafMold48hHours?: number;
+  powderyMildew48hHours?: number;
+}
+
+export type AlertEpisodeClassification =
+  | 'confirmed_lead'
+  | 'protected_no_symptoms'
+  | 'unconfirmed_alert'
+  | 'insufficient_scouting'
+  | 'censored_end_of_season';
+
+export interface AlertEpisode {
+  id: string;
+  modelId: string;
+  disease: ExtendedDiseaseKey;
+  startDate: string;
+  endDate: string;
+  peakDate: string;
+  peakValue: number | null;
+  triggerType: string;
+  expectedSymptomWindowDays: [number, number];
+  symptomWindowStart: string;
+  symptomWindowEnd: string;
+  classification: AlertEpisodeClassification;
+  matchedObservationId?: string;
+  matchedObservationDate?: string;
+  relevantExecutedSprayIds: string[];
+}
+
+export interface ModelValidationMetrics {
+  modelId: string;
+  modelName: string;
+  modelVersion: string;
+  disease: ExtendedDiseaseKey;
+  isScientificValidatedModel: boolean;
+  dateFirstAlert: string | null;
+  dateFirstConfirmedDetection: string | null;
+  /** LeadTime = DateFirstConfirmedDetection - DateFirstRelevantAlert (negative if symptoms preceded alert) */
+  leadTimeDays: number | null;
+  symptomsBeforeFirstAlert: boolean;
+  independentAlertEpisodesCount: number;
+  alertEpisodes: AlertEpisode[];
+  confirmedObservationsCount: number;
+  suspectedObservationsCount: number;
+  noSymptomsObservationsCount: number;
+  missedConfirmedCasesCount: number;
+  protectedAlertEpisodesCount: number;
+  unconfirmedAlertsCount: number;
+  insufficientScoutingAlertsCount: number;
+  censoredAlertsCount: number;
+  scoutedDaysCount: number;
+  seasonDaysCount: number;
+  /** Completeness of field scouting records across the season (unrecorded days are NEVER treated as disease-free) */
+  observationCompletenessPercent: number;
+  /** Strict guard: NEVER compute statistical reliability with insufficient confirmed observations */
+  reliabilityCalculable: boolean;
+  reliabilityInsufficientReason: string | null;
+  detectionRatePercent: number | null;
+  confirmedAlertSharePercent: number | null;
+  hasIncompleteWeather: boolean;
+  weatherCompletenessPercent: number;
+}
+
+export interface HistoricalSeasonDayPoint {
+  localDate: string;
+  precipitationMm: number | null;
+  avgTemp: number | null;
+  wetHours: number;
+  rh90Hours: number;
+  weatherCompletenessPercent: number;
+  isWeatherIncomplete: boolean;
+  // Disease model daily & cumulative indices (NEVER reset by display window changes)
+  tomcastDailyDSV: number | null;
+  tomcastCumulativeDSV: number | null;
+  tomcastSeasonDSV: number | null;
+  tomcastThresholdReached: boolean;
+  blitecastDailySV: number | null;
+  blitecastCumulativeSV: number | null;
+  blitecastHyreFavorable: boolean;
+  blitecastHyreCumulativeDays: number | null;
+  blitecastFirstSignalActive: boolean;
+  blitecastMatrixLevel: BlitecastMatrixLevel | null;
+  bacterialSpotDailySE: number | null;
+  bacterialSpotCumulativeSE: number | null;
+  bacterialSpotThresholdReached: boolean;
+  bacterialSpeck48hHours: number | null;
+  bacterialSpeckAlert: boolean;
+  botrytis48hHours: number | null;
+  botrytisAlert: boolean;
+  leafMold48hHours: number | null;
+  leafMoldAlert: boolean;
+  powderyMildew48hHours: number | null;
+  powderyMildewAlert: boolean;
+  // Protection & spray overlay (executed vs planned strictly separated)
+  executedSprayIds: string[];
+  plannedSprayIds: string[];
+  protectedDiseases: ExtendedDiseaseKey[];
+  // Field observations on this date
+  observationIds: string[];
+  confirmedDiseasesOnDate: ExtendedDiseaseKey[];
+  suspectedDiseasesOnDate: ExtendedDiseaseKey[];
+  noSymptomsDiseasesOnDate: ExtendedDiseaseKey[];
+}
+
+export interface HistoricalSeasonAnalysisResult {
+  config: HistoricalSeasonConfig;
+  effectiveStartDate: string;
+  effectiveEndDate: string;
+  displayStartDate: string;
+  displayEndDate: string;
+  analysisMode: HistoricalAnalysisMode;
+  forecastAsOfDate: string | null;
+  futureDataExcludedAfterDate: string | null;
+  fieldTimeZone: string;
+  weatherSourceSummary: string;
+  weatherMeta: WeatherMetadata;
+  hourlyData: HourlyData[];
+  /** Full-season daily timeline (complete seasonal accumulations) */
+  fullSeasonTimeline: HistoricalSeasonDayPoint[];
+  /** Display-filtered slice of fullSeasonTimeline (retaining exact full-season accumulated indices) */
+  displayTimeline: HistoricalSeasonDayPoint[];
+  /** Per-model evaluation metrics */
+  modelEvaluations: ModelValidationMetrics[];
+  /** Raw underlying model outputs (unchanged mathematical engines) */
+  tomcast: TomcastForecastResult | null;
+  blitecast: BlitecastForecastResult | null;
+  otherDiseaseModels: OtherDiseasesForecastBundle | null;
+  fungicideProtection: FungicideProtectionSummary | null;
+  /** All field observations matched to this field & season */
+  seasonObservations: FieldObservation[];
+  /** Executed & planned fungicide sprays matched to this season */
+  executedSprays: FungicideApplicationEntry[];
+  plannedSprays: FungicideApplicationEntry[];
+  /** Season summary metadata */
+  seasonTotals: {
+    seasonDays: number;
+    weatherCompletenessPercent: number;
+    incompleteWeatherDays: number;
+    totalPrecipitationMm: number;
+    finalSeasonDSV: number | null;
+    finalSeasonWallinSV: number | null;
+    finalSeasonHyreDays: number | null;
+    finalSeasonMarcuzzoSE: number | null;
+  };
+  generatedAtIso: string;
+}
+
+export interface CalibrationComparisonResult {
+  id: string;
+  timestampIso: string;
+  fieldId: string;
+  fieldName: string;
+  year: number;
+  datasetSplitRole: DatasetSplitRole;
+  weatherSource: string;
+  modelVersions: Record<string, string>;
+  scientificParameters: ExperimentalCalibrationParams;
+  experimentalParameters: ExperimentalCalibrationParams;
+  scientificEvaluations: ModelValidationMetrics[];
+  experimentalEvaluations: ModelValidationMetrics[];
+  singleCaseGuardTriggered: boolean;
+  warnings: string[];
+}
+
+export interface EconomicSeasonRecord {
+  id: string;
+  fieldId: string;
+  year: number;
+  strategyLabel: string;
+  sprayCount: number | null;
+  productCostTotal: number | null;
+  applicationCostTotal: number | null;
+  actualYieldTonsPerHa: number | null;
+  marketableSharePercent: number | null;
+  currency: string;
+  notes: string;
+  updatedAtIso: string;
+}
+
+export interface EconomicComparisonComputedRow {
+  record: EconomicSeasonRecord;
+  totalProtectionCost: number | null;
+  costPerSpray: number | null;
+  marketableYieldTonsPerHa: number | null;
+  protectionCostPerTon: number | null;
+}
+
+export interface ObservationCsvImportResult {
+  imported: FieldObservation[];
+  errors: { row: number; message: string }[];
+  totalRows: number;
 }

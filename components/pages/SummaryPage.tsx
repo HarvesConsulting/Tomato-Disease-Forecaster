@@ -12,6 +12,8 @@ const diseaseKeyMap: Record<string, string> = {
     'Phytophthora infestans': 'diseaseLateBlight',
     'Botrytis cinerea': 'diseaseGrayMold',
     'Alternaria solani': 'diseaseAlternaria',
+    'Septoria lycopersici': 'diseaseSeptoria',
+    'Colletotrichum spp.': 'diseaseAnthracnose',
     'Xanthomonas campestris': 'diseaseBacteriosis',
 };
 
@@ -57,7 +59,9 @@ export const SummaryPage: React.FC<SummaryPageProps> = ({ onBack, result }) => {
                         </li>
                         {result.otherDiseases.map(d => (
                             <li key={d.name} className="flex justify-between items-center p-2 bg-slate-50/80 rounded">
-                                <span className="font-medium text-slate-700">{t(diseaseKeyMap[d.name] || d.name)}</span>
+                                <span className="font-medium text-slate-700">
+                                  {d.name.split(', ').map(part => t(diseaseKeyMap[part.trim()] || part.trim())).join(', ')}
+                                </span>
                                 <span className="font-bold text-lg text-slate-800">{d.entries.length}</span>
                             </li>
                         ))}

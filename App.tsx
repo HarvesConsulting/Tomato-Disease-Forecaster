@@ -14,8 +14,9 @@ import { CardDetailPage } from './components/pages/CardDetailPage';
 import { DiseaseModelsPage } from './components/pages/DiseaseModelsPage';
 import { RiskGraphPage } from './components/pages/RiskCalendarPage';
 import { InstructionsPage } from './components/pages/InstructionsPage';
+import { ValidationPage } from './components/pages/ValidationPage';
 
-type View = 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph' | 'instructions';
+type View = 'form' | 'results' | 'weather' | 'summary' | 'integrated' | 'cardDetail' | 'riskGraph' | 'instructions' | 'models' | 'validation';
 
 // Helper hook to detect clicks outside a component
 const useOnClickOutside = (ref: React.RefObject<HTMLElement>, handler: (event: MouseEvent | TouchEvent) => void) => {
@@ -39,7 +40,7 @@ const useOnClickOutside = (ref: React.RefObject<HTMLElement>, handler: (event: M
 const App: React.FC = () => {
   const [currentView, setCurrentView] = useState<View>('form');
   const [results, setResults] = useState<PredictionResult | null>(null);
-  const { isLoading, error, generatePredictions } = usePredictionEngine();
+  const { isLoading, error, errorParams, generatePredictions } = usePredictionEngine();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [selectedCard, setSelectedCard] = useState<(SprayTreatment & {index: number, hourlyData?: any}) | null>(null);
   const { t, i18n } = useTranslation();
@@ -79,10 +80,10 @@ const App: React.FC = () => {
     if (error) {
         return (
           <div className="max-w-3xl mx-auto">
-            <InputForm onGenerate={handleGenerate} isLoading={isLoading} />
+            <InputForm onGenerate={handleGenerate} isLoading={isLoading} onOpenValidation={() => handleNavigate('validation')} />
             <div className="mt-6 p-4 bg-red-100 border-l-4 border-red-500 text-red-800 rounded-r-lg shadow-md">
                 <p className="font-bold">{t('errorTitle')}</p>
-                <p>{t(error)}</p>
+                <p>{t(error, errorParams)}</p>
             </div>
           </div>
         )
@@ -90,11 +91,20 @@ const App: React.FC = () => {
 
     switch(currentView) {
         case 'form':
-            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
+            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} onOpenValidation={() => handleNavigate('validation')} /></div>;
         case 'results':
             return results && <ResultsDisplay result={results} onRestart={handleRestart} onNavigate={handleNavigate} onCardSelect={handleCardSelect} />;
         case 'weather':
-            return results && <WeatherPage hourlyData={results.hourlyData} onBack={() => handleNavigate('results')} />;
+            return results && (
+              <WeatherPage
+                hourlyData={results.hourlyData}
+                dailyData={results.diagnostics}
+                contextDailyData={results.contextDiagnostics}
+                wetPeriods={results.wetPeriods}
+                weatherMeta={results.weatherMeta}
+                onBack={() => handleNavigate('results')}
+              />
+            );
         case 'summary':
             return results && <SummaryPage result={results} onBack={() => handleNavigate('results')} />;
         case 'integrated':
@@ -104,9 +114,13 @@ const App: React.FC = () => {
         case 'riskGraph':
             return results && <RiskGraphPage result={results} onBack={() => handleNavigate('results')} />;
         case 'instructions':
-            return <InstructionsPage onBack={() => handleNavigate('form')} />;
+            return <InstructionsPage onBack={() => handleNavigate(results ? 'results' : 'form')} />;
+        case 'models':
+            return <DiseaseModelsPage onBack={() => handleNavigate(results ? 'results' : 'form')} />;
+        case 'validation':
+            return <ValidationPage onBack={() => handleNavigate(results ? 'results' : 'form')} />;
         default:
-            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} /></div>;
+            return <div className="max-w-3xl mx-auto"><InputForm onGenerate={handleGenerate} isLoading={isLoading} onOpenValidation={() => handleNavigate('validation')} /></div>;
     }
   }
 
@@ -122,6 +136,17 @@ const App: React.FC = () => {
             </h1>
           </div>
           <div className="flex items-center space-x-2">
+            <button
+              onClick={() => handleNavigate(currentView === 'validation' ? (results ? 'results' : 'form') : 'validation')}
+              className={`hidden sm:inline-flex items-center rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                currentView === 'validation'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+              }`}
+              title={t('valNavButton')}
+            >
+              {t('valNavButton')}
+            </button>
             <div className="relative" ref={langDropdownRef}>
               <button
                 onClick={() => setLangDropdownOpen(prev => !prev)}

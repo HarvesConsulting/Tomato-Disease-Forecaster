@@ -1,5 +1,6 @@
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { weatherExtraTranslations, type SupportedLang } from './i18nWeatherExtras';
 
 const resources = {
   uk: {
@@ -1267,6 +1268,12 @@ const resources = {
     },
   },
 };
+
+(Object.keys(weatherExtraTranslations) as SupportedLang[]).forEach((lang) => {
+  if (resources[lang]?.translation) {
+    Object.assign(resources[lang].translation, weatherExtraTranslations[lang]);
+  }
+});
 
 i18next
   .use(initReactI18next)

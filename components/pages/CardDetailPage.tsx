@@ -9,28 +9,35 @@ interface CardDetailPageProps {
   cardData: (SprayTreatment & { index: number; hourlyData?: any });
 }
 
-const RiskBadge: React.FC<{ hours: number }> = ({ hours }) => {
-    const { t } = useTranslation();
-    let bgColor = 'bg-emerald-100';
-    let textColor = 'text-emerald-800';
-    let text = t('riskLow');
+const RiskBadge: React.FC<{ hours: number; hasInsufficientData?: boolean }> = ({
+  hours,
+  hasInsufficientData,
+}) => {
+  const { t } = useTranslation();
+  let bgColor = 'bg-emerald-100';
+  let textColor = 'text-emerald-800';
+  let text = t('riskLow');
 
-    if (hours > 20) {
-        bgColor = 'bg-red-100';
-        textColor = 'text-red-800';
-        text = t('riskHigh');
-    } else if (hours > 10) {
-        bgColor = 'bg-amber-100';
-        textColor = 'text-amber-800';
-        text = t('riskMedium');
-    }
+  if (hours > 20) {
+    bgColor = 'bg-red-100';
+    textColor = 'text-red-800';
+    text = t('riskHigh');
+  } else if (hours > 10) {
+    bgColor = 'bg-amber-100';
+    textColor = 'text-amber-800';
+    text = t('riskMedium');
+  } else if (hasInsufficientData) {
+    bgColor = 'bg-amber-100';
+    textColor = 'text-amber-900';
+    text = t('insufficientData');
+  }
 
-    return (
-        <div className={`px-4 py-2 rounded-full text-sm font-semibold inline-block ${bgColor} ${textColor}`}>
-            {text}
-        </div>
-    );
-}
+  return (
+    <div className={`px-4 py-2 rounded-full text-sm font-semibold inline-block ${bgColor} ${textColor}`}>
+      {text}
+    </div>
+  );
+};
 
 export const CardDetailPage: React.FC<CardDetailPageProps> = ({ onBack, cardData }) => {
   const { t } = useTranslation();
@@ -46,7 +53,10 @@ export const CardDetailPage: React.FC<CardDetailPageProps> = ({ onBack, cardData
         
         <div className="p-2 md:p-6 overflow-y-auto space-y-8">
             <div className="text-center">
-                <RiskBadge hours={cardData.backData?.condHours ?? 0} />
+                <RiskBadge
+                  hours={cardData.backData?.condHours ?? 0}
+                  hasInsufficientData={cardData.backData?.hasInsufficientData}
+                />
             </div>
             
             <div>

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import './HourTimeline.css';
 import { useTranslation } from 'react-i18next';
-import { format, parseISO } from 'date-fns';
-import type { HourlyData } from '../../types';
+import type { HourlyData } from '../types';
+import { parseDDMMYYYYToDateStr } from '../services/timezoneUtils';
 
 interface HourTimelineProps {
   date: string; // The date string "dd.MM.yyyy"
@@ -11,42 +11,51 @@ interface HourTimelineProps {
 
 // Helper to determine if an hour is suitable for spraying
 const isHourSuitable = (hour: HourlyData): boolean => {
-    if (!hour) return false;
-    const isGoodTemp = hour.temperature >= 10 && hour.temperature <= 28;
-    const isLowWind = hour.windspeed <= 15; // km/h
-    const noRain = hour.precipitation === 0;
-    return isGoodTemp && isLowWind && noRain;
+  if (!hour) return false;
+  if (hour.temperature === null || hour.windspeed === null || hour.precipitation === null) {
+    return false;
+  }
+  const isGoodTemp = hour.temperature >= 10 && hour.temperature <= 28;
+  const isLowWind = hour.windspeed <= 15; // km/h
+  const noRain = hour.precipitation === 0;
+  return isGoodTemp && isLowWind && noRain;
 };
+
+const formatNullable = (val: number | null | undefined, digits: number): string =>
+  val !== null && val !== undefined && Number.isFinite(val) ? val.toFixed(digits) : '—';
 
 export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [] }) => {
   const { t } = useTranslation();
   const [activeHour, setActiveHour] = useState<number | null>(null);
 
-  const formattedDate = format(
-    parseISO(date.split('.').reverse().join('-')),
-    'yyyy-MM-dd'
-  );
+  let formattedDate = '';
+  try {
+    formattedDate = parseDDMMYYYYToDateStr(date);
+  } catch {
+    formattedDate = date;
+  }
 
   const hoursForDay = hourlyData.filter((h) => {
-    const hDate = h.date instanceof Date
-        ? format(h.date, 'yyyy-MM-dd')
-        : format(parseISO(h.date as any), 'yyyy-MM-dd');
-    return hDate === formattedDate;
+    if (h.localDate) return h.localDate === formattedDate;
+    const d = h.date instanceof Date ? h.date : new Date(h.date as any);
+    if (isNaN(d.getTime())) return false;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return key === formattedDate;
   });
 
   const closeTooltip = () => setActiveHour(null);
-  
+
   return (
     <div className="timeline-wrapper">
       <div className="timeline-scroll">
-        <div 
+        <div
           className="timeline-bar"
-          onMouseLeave={closeTooltip} 
+          onMouseLeave={closeTooltip}
           onTouchEnd={closeTooltip}
           onTouchCancel={closeTooltip}
         >
           {[...Array(24).keys()].map((hour) => {
-            const hourData = hoursForDay.find((h) => h.hour === hour);
+            const hourData = hoursForDay.find((h) => (h.localHour ?? h.hour) === hour);
             const isActive = activeHour === hour;
             const suitable = hourData ? isHourSuitable(hourData) : false;
 
@@ -65,14 +74,14 @@ export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [
                   if (element && (element as HTMLElement).dataset.hour) {
                     const newHour = Number((element as HTMLElement).dataset.hour);
                     if (activeHour !== newHour) {
-                       setActiveHour(newHour);
+                      setActiveHour(newHour);
                     }
                   }
                 }}
               >
                 <div
                   className={`hour-segment ${
-                    suitable ? "suitable" : "not-suitable"
+                    suitable ? 'suitable' : 'not-suitable'
                   }`}
                   data-hour={hour}
                 >
@@ -81,18 +90,18 @@ export const HourTimeline: React.FC<HourTimelineProps> = ({ date, hourlyData = [
 
                 {hourData && isActive && (
                   <div className="hour-details-tooltip mobile">
-                    <strong>{String(hour).padStart(2, '0')}:00</strong>
-                    <p>{t('tooltipTemp', { temp: hourData.temperature.toFixed(1) })}</p>
-                    <p>{t('tooltipHumidity', { humidity: hourData.humidity.toFixed(0) })}</p>
-                    <p>{t('tooltipWind', { wind: hourData.windspeed.toFixed(1) })}</p>
-                    <p>{t('tooltipPrecip', { precip: hourData.precipitation.toFixed(1) })}</p>
+                    <strong>{hourData.localTimeLabel || `${String(hour).padStart(2, '0')}:00`}</strong>
+                    <p>{t('tooltipTemp', { temp: formatNullable(hourData.temperature, 1) })}</p>
+                    <p>{t('tooltipHumidity', { humidity: formatNullable(hourData.humidity, 0) })}</p>
+                    <p>{t('tooltipWind', { wind: formatNullable(hourData.windspeed, 1) })}</p>
+                    <p>{t('tooltipPrecip', { precip: formatNullable(hourData.precipitation, 1) })}</p>
                     {suitable ? (
-                      <span style={{ color: "#4caf50", fontWeight: "bold" }}>
-                        {t("tooltipRecommended")}
+                      <span style={{ color: '#4caf50', fontWeight: 'bold' }}>
+                        {t('tooltipRecommended')}
                       </span>
                     ) : (
-                      <span style={{ color: "#f44336", fontWeight: "bold" }}>
-                        {t("tooltipNotRecommended")}
+                      <span style={{ color: '#f44336', fontWeight: 'bold' }}>
+                        {t('tooltipNotRecommended')}
                       </span>
                     )}
                   </div>
