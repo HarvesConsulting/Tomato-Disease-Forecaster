@@ -504,12 +504,14 @@ export function buildTomcastDailyPeriods(
 
 export interface AccumulateDSVOptions {
   activeThreshold: number;
+  firstApplicationThreshold?: number;
   initialCycleDSV?: number;
   initialSeasonDSV?: number;
   cycleStartDate?: string | null;
   seasonStartDate?: string | null;
   lastActualApplicationDate?: string | null;
   baselineUnknown?: boolean;
+  trackHistoricalCycles?: boolean;
   /**
    * Optional list of CONFIRMED past actual application dates (YYYY-MM-DD) within the series.
    * Per documented date-only convention, a new full accumulation cycle begins the NEXT day
@@ -554,10 +556,15 @@ export function calculateAccumulatedDSV(
     actualApps.add(options.lastActualApplicationDate);
   }
 
-  const threshold = Math.max(1, options.activeThreshold);
+  const subsequentThreshold = Math.max(1, options.activeThreshold);
+  const initialThreshold = Math.max(
+    1,
+    options.firstApplicationThreshold ?? options.activeThreshold
+  );
   let cycleDSV = options.initialCycleDSV ?? 0;
   let seasonDSV = options.initialSeasonDSV ?? cycleDSV;
   let cycleIncomplete = Boolean(options.baselineUnknown);
+  let hadExecutedSprayInSeries = false;
 
   const accumulated: TomcastAccumulatedDay[] = [];
 
@@ -565,9 +572,10 @@ export function calculateAccumulatedDSV(
     const isSeasonActive =
       !options.seasonStartDate ||
       compareDateStrings(day.periodDate, options.seasonStartDate) >= 0;
-    const isCycleActive =
-      !options.cycleStartDate ||
-      compareDateStrings(day.periodDate, options.cycleStartDate) >= 0;
+    const isCycleActive = options.trackHistoricalCycles
+      ? isSeasonActive
+      : !options.cycleStartDate ||
+        compareDateStrings(day.periodDate, options.cycleStartDate) >= 0;
 
     const isAppDay = actualApps.has(day.periodDate);
     const knownContribution = day.dsv !== null ? day.dsv : 0;
@@ -579,9 +587,10 @@ export function calculateAccumulatedDSV(
     if (isAppDay) {
       // Documented convention for date-only applications:
       // Reset cycle at end of application day so the new full 24h cycle begins on the NEXT day,
-      // and explicitly mark application-day DSV uncertainty.
+      // while seasonDSV NEVER resets. Explicitly mark application-day DSV uncertainty.
       cycleDSV = 0;
       cycleIncomplete = false;
+      hadExecutedSprayInSeries = true;
     } else if (isCycleActive) {
       cycleDSV = roundTo(cycleDSV + knownContribution, 1);
       if (day.status !== 'ok') {
@@ -589,11 +598,16 @@ export function calculateAccumulatedDSV(
       }
     }
 
-    const thresholdProgress = roundTo((cycleDSV / threshold) * 100, 1);
-    const barProgressPercent = Math.min(100, Math.max(0, thresholdProgress));
-    const remainingToThreshold = Math.max(0, roundTo(threshold - cycleDSV, 1));
+    const dayThreshold =
+      options.trackHistoricalCycles && !hadExecutedSprayInSeries
+        ? initialThreshold
+        : subsequentThreshold;
 
-    const thresholdStatus = classifyThresholdProgressStatus(cycleDSV, threshold, {
+    const thresholdProgress = roundTo((cycleDSV / dayThreshold) * 100, 1);
+    const barProgressPercent = Math.min(100, Math.max(0, thresholdProgress));
+    const remainingToThreshold = Math.max(0, roundTo(dayThreshold - cycleDSV, 1));
+
+    const thresholdStatus = classifyThresholdProgressStatus(cycleDSV, dayThreshold, {
       isIncompleteAccumulation: cycleIncomplete,
       baselineUnknown: options.baselineUnknown && !isAppDay,
     });
@@ -604,7 +618,7 @@ export function calculateAccumulatedDSV(
       dailyKnownDsvContribution: knownContribution,
       cycleAccumulatedDSV: cycleDSV,
       seasonAccumulatedDSV: seasonDSV,
-      activeThreshold: threshold,
+      activeThreshold: dayThreshold,
       remainingToThreshold,
       thresholdProgress,
       barProgressPercent,
@@ -630,19 +644,24 @@ export function detectThresholdCrossing(
   activeThreshold: number,
   options?: {
     forecastStartDate?: string;
+    cycleStartDate?: string | null;
     historicalAccumulatedDSV?: number;
     baselineUnknown?: boolean;
     hasIncompleteAccumulation?: boolean;
   }
 ): TomcastThresholdCrossing {
   const forecastStartDate = options?.forecastStartDate;
+  const cycleStartDate = options?.cycleStartDate ?? null;
+  const activeCycleSeries = cycleStartDate
+    ? accumulatedSeries.filter((d) => compareDateStrings(d.periodDate, cycleStartDate) >= 0)
+    : accumulatedSeries;
 
   // Check if threshold was already reached prior to forecastStartDate
   if (
     options?.historicalAccumulatedDSV !== undefined &&
     options.historicalAccumulatedDSV >= activeThreshold
   ) {
-    const firstHistoricalCross = accumulatedSeries.find(
+    const firstHistoricalCross = activeCycleSeries.find(
       (d) =>
         (!forecastStartDate || compareDateStrings(d.periodDate, forecastStartDate) < 0) &&
         d.cycleAccumulatedDSV >= activeThreshold
@@ -659,8 +678,8 @@ export function detectThresholdCrossing(
     };
   }
 
-  // Otherwise scan chronologically for the first crossing within the available series
-  const crossing = accumulatedSeries.find((d) => d.cycleAccumulatedDSV >= activeThreshold);
+  // Otherwise scan chronologically for the first crossing within the active cycle
+  const crossing = activeCycleSeries.find((d) => d.cycleAccumulatedDSV >= activeThreshold);
   if (crossing) {
     const isForecastCross = forecastStartDate
       ? compareDateStrings(crossing.periodDate, forecastStartDate) >= 0
@@ -678,7 +697,7 @@ export function detectThresholdCrossing(
   }
 
   // Not reached within the available horizon — NEVER extrapolate a date past the horizon!
-  const lastDay = accumulatedSeries[accumulatedSeries.length - 1];
+  const lastDay = activeCycleSeries[activeCycleSeries.length - 1] ?? accumulatedSeries[accumulatedSeries.length - 1];
   const latestDSV = lastDay?.cycleAccumulatedDSV ?? options?.historicalAccumulatedDSV ?? 0;
 
   return {
@@ -705,6 +724,11 @@ export interface CalculateTomcastForecastInput {
   fieldToday: string;
   mode: 'forecast' | 'archive';
   config?: Partial<TomcastConfig>;
+  /**
+   * Optional list of confirmed EXECUTED fungicide application dates targeting TOMCAST diseases
+   * (sourced from the unified Fungicide Journal). Planned sprays MUST NEVER be passed here.
+   */
+  actualApplicationDates?: string[];
   /**
    * Optional hypothetical future application date for a clearly labeled CONDITIONAL scenario.
    * Never alters or mixes with actual accumulation.
@@ -738,18 +762,45 @@ export function calculateTomcastForecast(
 
   const dailyResults = boundedPeriods.map((period) => calculateDailyDSV(period));
 
+  // Merge executed TOMCAST application dates from unified journal + config.lastTomcastApplicationDate
+  const mergedExecutedDates = Array.from(
+    new Set(
+      [
+        ...(params.actualApplicationDates ?? []),
+        ...(config.lastTomcastApplicationDate ? [config.lastTomcastApplicationDate] : []),
+      ].filter(
+        (d): d is string =>
+          Boolean(d) &&
+          isValidDateString(d) &&
+          compareDateStrings(d, params.requestedEndDate) <= 0
+      )
+    )
+  ).sort(compareDateStrings);
+
+  const effectiveLastAppDate =
+    mergedExecutedDates.length > 0
+      ? mergedExecutedDates[mergedExecutedDates.length - 1]
+      : undefined;
+
+  const effectiveConfig: TomcastConfig = {
+    ...config,
+    ...(effectiveLastAppDate ? { lastTomcastApplicationDate: effectiveLastAppDate } : {}),
+  };
+
   // Determine accumulation start anchor (NEVER using forecast start date as crop planting date!)
-  const hasLastApp = Boolean(config.lastTomcastApplicationDate);
-  const hasPlanting = Boolean(config.cropPlantingDate);
-  const hasManualInitial = config.initialAccumulatedDSV !== null && config.initialAccumulatedDSV !== undefined;
+  const hasLastApp = Boolean(effectiveLastAppDate);
+  const hasPlanting = Boolean(effectiveConfig.cropPlantingDate);
+  const hasManualInitial =
+    effectiveConfig.initialAccumulatedDSV !== null &&
+    effectiveConfig.initialAccumulatedDSV !== undefined;
 
   const activeThreshold = hasLastApp
-    ? config.subsequentApplicationThreshold
-    : config.firstApplicationThreshold;
+    ? effectiveConfig.subsequentApplicationThreshold
+    : effectiveConfig.firstApplicationThreshold;
 
   let accumulationAnchorType: TomcastForecastResult['accumulationAnchorType'] = 'unknown_baseline';
   let cycleStartDate: string | null = null;
-  let seasonStartDate: string | null = config.cropPlantingDate ?? null;
+  let seasonStartDate: string | null = effectiveConfig.cropPlantingDate ?? null;
   let baselineUnknown = false;
   let initialCycleDSV = 0;
 
@@ -758,7 +809,7 @@ export function calculateTomcastForecast(
   if (hasLastApp) {
     accumulationAnchorType = 'last_application';
     // Documented convention: new full daily cycle starts the day AFTER date-only application
-    cycleStartDate = addCalendarDays(config.lastTomcastApplicationDate!, 1);
+    cycleStartDate = addCalendarDays(effectiveLastAppDate!, 1);
     if (!seasonStartDate) {
       seasonStartDate = cycleStartDate;
     }
@@ -768,22 +819,22 @@ export function calculateTomcastForecast(
       compareDateStrings(earliestAvailablePeriod, cycleStartDate) > 0
     ) {
       if (hasManualInitial) {
-        initialCycleDSV = config.initialAccumulatedDSV!;
+        initialCycleDSV = effectiveConfig.initialAccumulatedDSV!;
       } else {
         baselineUnknown = true;
       }
     }
   } else if (hasPlanting) {
     accumulationAnchorType = 'crop_planting';
-    cycleStartDate = config.cropPlantingDate!;
-    seasonStartDate = config.cropPlantingDate!;
+    cycleStartDate = effectiveConfig.cropPlantingDate!;
+    seasonStartDate = effectiveConfig.cropPlantingDate!;
     // Check whether weather history actually covers the full period since cropPlantingDate
     if (
       earliestAvailablePeriod &&
       compareDateStrings(earliestAvailablePeriod, cycleStartDate) > 0
     ) {
       if (hasManualInitial) {
-        initialCycleDSV = config.initialAccumulatedDSV!;
+        initialCycleDSV = effectiveConfig.initialAccumulatedDSV!;
       } else {
         baselineUnknown = true;
       }
@@ -792,7 +843,7 @@ export function calculateTomcastForecast(
     accumulationAnchorType = 'manual_initial';
     cycleStartDate = params.requestedStartDate;
     seasonStartDate = params.requestedStartDate;
-    initialCycleDSV = config.initialAccumulatedDSV!;
+    initialCycleDSV = effectiveConfig.initialAccumulatedDSV!;
   } else {
     // Neither planting date, last application date, nor manual initial DSV was supplied:
     // Do NOT silently assume baseline is 0!
@@ -806,7 +857,7 @@ export function calculateTomcastForecast(
   const effectiveSeriesStart = [
     seasonStartDate,
     cycleStartDate,
-    config.lastTomcastApplicationDate,
+    ...mergedExecutedDates,
     params.requestedStartDate,
   ]
     .filter((d): d is string => Boolean(d))
@@ -816,15 +867,21 @@ export function calculateTomcastForecast(
     (d) => compareDateStrings(d.periodDate, effectiveSeriesStart) >= 0
   );
 
+  // Track historical cycles cleanly when cropPlantingDate is known alongside executed sprays
+  const trackHistoricalCycles = Boolean(hasPlanting && mergedExecutedDates.length > 0);
+
   // If manual initial DSV was provided when history didn't reach cycleStartDate, apply it before the first available day
   const accumulatedSeries = calculateAccumulatedDSV(relevantDaily, {
     activeThreshold,
+    firstApplicationThreshold: effectiveConfig.firstApplicationThreshold,
     initialCycleDSV,
     initialSeasonDSV: initialCycleDSV,
     cycleStartDate,
     seasonStartDate,
-    lastActualApplicationDate: config.lastTomcastApplicationDate ?? null,
+    lastActualApplicationDate: effectiveLastAppDate ?? null,
+    actualApplicationDates: mergedExecutedDates,
     baselineUnknown,
+    trackHistoricalCycles,
   });
 
   // Separate historical/observed accumulation from forecast-period additions
@@ -917,6 +974,7 @@ export function calculateTomcastForecast(
 
   const thresholdCrossing = detectThresholdCrossing(accumulatedSeries, activeThreshold, {
     forecastStartDate: forecastBoundaryDate,
+    cycleStartDate,
     historicalAccumulatedDSV: forecastBoundaryDate ? historicalAccumulatedDSV : undefined,
     baselineUnknown,
     hasIncompleteAccumulation: overallIncomplete,
@@ -990,15 +1048,15 @@ export function calculateTomcastForecast(
     accumulatedSeries[0]?.wetnessMethod ?? params.hourly[0]?.wetnessMethod ?? 'rh90';
 
   return {
-    config,
+    config: effectiveConfig,
     selectedTomcastDiseases,
     fieldTimeZone: params.fieldTimeZone,
-    dayBoundary: config.dayBoundary,
+    dayBoundary: effectiveConfig.dayBoundary,
     wetnessMethod,
     cycleStartDate,
     accumulationAnchorType,
     baselineUnknown,
-    applicationDayUncertaintyDate: config.lastTomcastApplicationDate ?? null,
+    applicationDayUncertaintyDate: effectiveLastAppDate ?? null,
     activeThreshold,
     historicalAccumulatedDSV,
     forecastAddedDSV,

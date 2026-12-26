@@ -26,6 +26,7 @@ import {
   diffCalendarDays,
   isValidDateString,
 } from './timezoneUtils';
+import { filterFungicideJournalForField } from './integratedPlannerEngine';
 
 /**
  * Residual Fungicide Protection Assessment Engine (Stage 6).
@@ -772,6 +773,7 @@ export interface DiseaseRiskDaySignal {
 export interface EvaluateFungicideProtectionInput {
   selectedDiseases: ExtendedDiseaseKey[];
   journal: FungicideApplicationEntry[];
+  fieldId?: string;
   legacyLastApplicationDate?: string;
   config?: Partial<FungicideProtectionConfig>;
   cropStage?: CropGrowthStage;
@@ -797,10 +799,12 @@ export function evaluateFungicideProtection(
   const evaluationMode: FungicideEvaluationMode =
     params.config?.evaluationMode === 'experimental' ? 'experimental' : 'basic';
 
+  const fieldScopedJournal = filterFungicideJournalForField(params.journal, params.fieldId);
+
   const { journal: effectiveJournal, migrated } = migrateLegacyLastApplicationDate(
     params.legacyLastApplicationDate,
     params.selectedDiseases,
-    params.journal
+    fieldScopedJournal
   );
 
   // Reference date for actual protection state:

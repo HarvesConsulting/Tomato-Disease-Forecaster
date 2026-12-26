@@ -190,6 +190,11 @@ export interface CalculateBacterialSpotInput {
   mode: 'forecast' | 'archive';
   config?: Partial<BacterialSpotConfig>;
   cultivationContext?: Partial<CultivationContext>;
+  /**
+   * Optional confirmed EXECUTED application dates targeting Xanthomonas campestris from the unified journal.
+   * Planned sprays MUST NEVER be passed here.
+   */
+  executedApplicationDates?: string[];
 }
 
 /**
@@ -197,15 +202,44 @@ export interface CalculateBacterialSpotInput {
  *
  * Enforces:
  * - Uses daily mean temperature (`avgTemp`) and daily Leaf Wetness Duration (`totalWetHours`) from Leaf Wetness Engine.
- * - Accumulates SE from `vegetationStartDate` or resets current cycle ONLY after `lastConfirmedApplicationDate`
- *   (new cycle starts the day after confirmed protective treatment).
+ * - Accumulates SE from `vegetationStartDate` or resets current cycle ONLY after confirmed executed bactericide
+ *   applications (explicitly flagged as experimental post-application cycle reset; new cycle starts next day).
  * - NEVER resets cycle SE simply upon reaching the threshold without a confirmed application.
  * - Preserves `seasonAccumulatedSE` separately without resetting during the season.
  */
 export function calculateBacterialSpotForecast(
   params: CalculateBacterialSpotInput
 ): BacterialSpotForecastResult {
-  const config = normalizeAndValidateBacterialSpotConfig(params.config);
+  const baseConfig = normalizeAndValidateBacterialSpotConfig(params.config);
+  const executedDates = Array.from(
+    new Set(
+      [
+        ...(params.executedApplicationDates ?? []),
+        ...(baseConfig.lastConfirmedApplicationDate
+          ? [baseConfig.lastConfirmedApplicationDate]
+          : []),
+      ].filter(
+        (d): d is string =>
+          Boolean(d) &&
+          isValidDateString(d) &&
+          compareDateStrings(d, params.requestedEndDate) <= 0
+      )
+    )
+  ).sort(compareDateStrings);
+
+  const effectiveLastConfirmedDate =
+    executedDates.length > 0 ? executedDates[executedDates.length - 1] : undefined;
+
+  const config: BacterialSpotConfig = {
+    ...baseConfig,
+    ...(effectiveLastConfirmedDate
+      ? { lastConfirmedApplicationDate: effectiveLastConfirmedDate }
+      : {}),
+  };
+
+  const executedDatesSet = new Set<string>(executedDates);
+  const isExperimentalCycleReset = executedDates.length > 0;
+
   const cultivationType = params.cultivationContext?.cultivationType ?? 'open_field';
   const usesIndoorSensorData =
     cultivationType === 'greenhouse' &&
@@ -223,15 +257,17 @@ export function calculateBacterialSpotForecast(
 
   const effectiveStartDate =
     config.vegetationStartDate ??
-    (config.lastConfirmedApplicationDate
-      ? config.lastConfirmedApplicationDate
-      : params.requestedStartDate);
+    (effectiveLastConfirmedDate ? effectiveLastConfirmedDate : params.requestedStartDate);
 
-  const cycleStartDate = config.lastConfirmedApplicationDate
-    ? addCalendarDays(config.lastConfirmedApplicationDate, 1)
+  const cycleStartDate = effectiveLastConfirmedDate
+    ? addCalendarDays(effectiveLastConfirmedDate, 1)
     : effectiveStartDate;
 
-  const seriesStart = [effectiveStartDate, config.lastConfirmedApplicationDate, params.requestedStartDate]
+  const seriesStart = [
+    effectiveStartDate,
+    ...executedDates,
+    params.requestedStartDate,
+  ]
     .filter((d): d is string => Boolean(d))
     .sort(compareDateStrings)[0];
 
@@ -254,7 +290,7 @@ export function calculateBacterialSpotForecast(
     const isForecast = forecastBoundary
       ? compareDateStrings(d.localDate, forecastBoundary) >= 0
       : false;
-    const isConfirmedAppDay = config.lastConfirmedApplicationDate === d.localDate;
+    const isConfirmedAppDay = executedDatesSet.has(d.localDate);
 
     const wetHours = Number.isFinite(d.totalWetHours) ? d.totalWetHours : null;
     const isDayIncomplete =
@@ -279,9 +315,12 @@ export function calculateBacterialSpotForecast(
     }
 
     if (isConfirmedAppDay) {
-      // Confirmed protective bactericide application resets ONLY the active cycle, never seasonSE
+      // Experimental post-application cycle reset: resets ONLY active cycle, NEVER seasonSE
       cycleSE = 0;
-    } else if (compareDateStrings(d.localDate, cycleStartDate) >= 0) {
+    } else if (
+      compareDateStrings(d.localDate, effectiveStartDate) >= 0 ||
+      compareDateStrings(d.localDate, cycleStartDate) >= 0
+    ) {
       cycleSE = roundTo(cycleSE + knownSE, 6);
     }
 
@@ -393,6 +432,8 @@ export function calculateBacterialSpotForecast(
     activeThreshold: config.threshold,
     effectiveStartDate,
     cycleStartDate,
+    isExperimentalCycleReset,
+    executedApplicationDatesUsed: executedDates,
     historicalCycleSE,
     forecastAddedSE,
     projectedCycleSE,

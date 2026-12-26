@@ -14,6 +14,7 @@ import type {
   HistoricalSeasonConfig,
   HistoricalSeasonDayPoint,
   HourlyData,
+  LeafWetnessConfig,
   ModelValidationMetrics,
   ProtectionInfectionRiskLevel,
 } from '../types';
@@ -22,6 +23,7 @@ import {
   calculateTomcastForecast,
   DEFAULT_TOMCAST_CONFIG,
   isTomcastDisease,
+  TOMCAST_DISEASES,
 } from './tomcastEngine';
 import { calculateBlitecastForecast } from './blitecastEngine';
 import {
@@ -48,6 +50,12 @@ import {
   evaluateFungicideProtection,
   type DiseaseRiskDaySignal,
 } from './fungicideProtectionEngine';
+import { computeLeafWetness } from './leafWetnessEngine';
+import { buildDailyAggregates } from './weatherQuality';
+import {
+  extractExecutedSprayDatesForDiseases,
+  filterFungicideJournalForField,
+} from './integratedPlannerEngine';
 import {
   addCalendarDays,
   compareDateStrings,
@@ -175,7 +183,8 @@ export function resolveHistoricalSeasonContextStartDate(
   fungicideJournal: FungicideApplicationEntry[] = []
 ): string {
   let earliest = addCalendarDays(seasonConfig.plantingDate, -PRE_SEASON_CONTEXT_DAYS);
-  for (const entry of fungicideJournal) {
+  const fieldScoped = filterFungicideJournalForField(fungicideJournal, seasonConfig.fieldId);
+  for (const entry of fieldScoped) {
     if (
       entry.status === 'executed' &&
       isValidDateString(entry.applicationDate) &&
@@ -193,26 +202,104 @@ export function resolveHistoricalSeasonContextStartDate(
   return earliest;
 }
 
+export interface SliceWeatherCutoffOptions {
+  /** Optional 'HH:mm' local time cutoff on `asOfDate` (inclusive). */
+  asOfTime?: string;
+  /** Optional strict UTC unix seconds cutoff (inclusive). */
+  cutoffTimestampUtc?: number;
+  /** Optional Leaf Wetness configuration override for post-cutoff recomputation. */
+  leafWetnessConfig?: Partial<LeafWetnessConfig>;
+}
+
+function normalizeCutoffTime(timeStr?: string): string | null {
+  if (!timeStr || typeof timeStr !== 'string') return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(timeStr.trim());
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 /**
- * Strictly slices combined weather data to simulate a point-in-time forecast as of `asOfDate`.
- * GUARANTEES that ZERO hourly or daily weather records after `asOfDate` are leaked to any model.
+ * Strictly slices combined weather data to simulate an as-of cutoff at `asOfDate` (and optional `asOfTime` / UTC timestamp).
+ *
+ * ZERO FUTURE DATA LEAKAGE GUARANTEE:
+ * 1. Truncates raw `hourly` records strictly BEFORE recomputation (no record after cutoff survives).
+ * 2. Recomputes Leaf Wetness Duration & `wetPeriods` strictly on the truncated hourly array so any wet
+ *    period crossing the cutoff is truncated, recalculated exclusively from pre-cutoff hours, and flagged
+ *    `isTruncatedEnd: true` (incomplete).
+ * 3. Recomputes `daily` aggregates & `rain` strictly on the truncated + recomputed hourly series.
  */
 export function sliceWeatherForPointInTimeForecast(
   weather: CombinedWeatherResult,
-  asOfDate: string
+  asOfDate: string,
+  options?: SliceWeatherCutoffOptions
 ): CombinedWeatherResult {
-  const hourly = weather.hourly.filter((h) => compareDateStrings(h.localDate, asOfDate) <= 0);
-  const daily = weather.daily.filter((d) => compareDateStrings(d.localDate, asOfDate) <= 0);
-  const rain = weather.rain.filter((r) => compareDateStrings(r.localDate, asOfDate) <= 0);
-  const wetPeriods = weather.wetPeriods.filter((wp) => compareDateStrings(wp.startLocalDate, asOfDate) <= 0);
+  const normalizedTime = normalizeCutoffTime(options?.asOfTime);
+  const cutoffTs =
+    options?.cutoffTimestampUtc !== undefined && Number.isFinite(options.cutoffTimestampUtc)
+      ? options.cutoffTimestampUtc
+      : null;
+
+  // Step 1: Strictly truncate raw hourly records at cutoff
+  const truncatedRawHourly = weather.hourly
+    .filter((h) => {
+      const dateCmp = compareDateStrings(h.localDate, asOfDate);
+      if (dateCmp > 0) return false;
+      if (dateCmp === 0 && normalizedTime && h.localTimeLabel > normalizedTime) {
+        return false;
+      }
+      if (cutoffTs !== null && h.timestampUtc > cutoffTs) {
+        return false;
+      }
+      return true;
+    })
+    .map((h) => ({
+      ...h,
+      // Clear any pre-computed multi-hour wet-period links so recomputation has zero future state
+      consecutiveWetHours: 0,
+      wetPeriodId: null,
+    }));
+
+  // Step 2: Recompute Leaf Wetness & Wet Periods strictly on truncated hourly data
+  const lwdConfig = options?.leafWetnessConfig ?? weather.meta.leafWetnessConfig;
+  const lwdResult = computeLeafWetness(
+    truncatedRawHourly,
+    lwdConfig,
+    weather.meta.timezone
+  );
+
+  // Step 3: Recompute daily aggregates & rain strictly from truncated + recomputed hourly data
+  const { daily, rain } = buildDailyAggregates(lwdResult.hourly, {
+    fieldTimeZone: weather.meta.timezone,
+    dailyLwdSummaries: lwdResult.dailySummaries,
+  });
+
+  const filteredDaily = daily.filter((d) => compareDateStrings(d.localDate, asOfDate) <= 0);
+  const filteredRain = rain.filter((r) => compareDateStrings(r.localDate, asOfDate) <= 0);
+
+  const totalExpectedHours = filteredDaily.reduce((sum, d) => sum + d.expectedHours, 0);
+  const totalObservedHours = lwdResult.hourly.length;
+  const totalValidCoreHours = filteredDaily.reduce((sum, d) => sum + d.validCoreHours, 0);
+  const completenessPercent =
+    totalExpectedHours > 0
+      ? Math.min(100, Math.round((totalObservedHours / totalExpectedHours) * 100))
+      : 0;
+  const insufficientDataDaysCount = filteredDaily.filter(
+    (d) => d.completenessPercent < 75
+  ).length;
 
   return {
-    hourly,
-    daily,
-    rain,
-    wetPeriods,
+    hourly: lwdResult.hourly,
+    daily: filteredDaily,
+    rain: filteredRain,
+    wetPeriods: lwdResult.wetPeriods,
     meta: {
       ...weather.meta,
+      leafWetnessConfig: lwdResult.config,
       requestedPeriod: {
         ...weather.meta.requestedPeriod,
         endDate:
@@ -221,6 +308,15 @@ export function sliceWeatherForPointInTimeForecast(
             : weather.meta.requestedPeriod.endDate,
       },
       fieldToday: asOfDate,
+      qualitySummary: {
+        ...weather.meta.qualitySummary,
+        totalExpectedHours,
+        totalObservedHours,
+        totalValidCoreHours,
+        completenessPercent,
+        missingHoursCount: Math.max(0, totalExpectedHours - totalObservedHours),
+        insufficientDataDaysCount,
+      },
     },
   };
 }
@@ -598,45 +694,101 @@ export function runHistoricalSeasonAnalysis(
 ): HistoricalSeasonAnalysisResult {
   const { seasonConfig, fungicideJournal, observations, experimentalOverrides } = params;
 
-  // 1. Handle retrospective vs point-in-time forecast cutoff
-  const isPointInTime =
-    seasonConfig.analysisMode === 'point_in_time_forecast' &&
+  // 1. Distinguish the 3 validation paradigms cleanly:
+  //    (a) retrospective_historical: actual historical weather to validate disease models
+  //    (b) as_of_simulation (alias: point_in_time_forecast): strict cutoff by date (+ optional time) with zero future leakage
+  //    (c) historical_forecast_verification: requires archived historical weather forecasts; NEVER presents actual historical weather as a historical forecast!
+  const canonicalValidationMode:
+    | 'retrospective_historical'
+    | 'as_of_simulation'
+    | 'historical_forecast_verification' =
+    seasonConfig.analysisMode === 'historical_forecast_verification'
+      ? 'historical_forecast_verification'
+      : seasonConfig.analysisMode === 'as_of_simulation' ||
+          seasonConfig.analysisMode === 'point_in_time_forecast'
+        ? 'as_of_simulation'
+        : 'retrospective_historical';
+
+  const historicalForecastArchiveUnavailable =
+    canonicalValidationMode === 'historical_forecast_verification' &&
+    !seasonConfig.hasHistoricalForecastArchive;
+
+  const isAsOfSimulation =
+    (canonicalValidationMode === 'as_of_simulation' ||
+      (canonicalValidationMode === 'historical_forecast_verification' &&
+        Boolean(seasonConfig.forecastAsOfDate))) &&
     Boolean(seasonConfig.forecastAsOfDate && isValidDateString(seasonConfig.forecastAsOfDate));
+
+  const normalizedAsOfTime = normalizeCutoffTime(seasonConfig.forecastAsOfTime);
 
   const effectiveStartDate = seasonConfig.plantingDate;
   const rawEndDate = seasonConfig.endDate;
   const effectiveEndDate =
-    isPointInTime &&
+    isAsOfSimulation &&
     seasonConfig.forecastAsOfDate &&
     compareDateStrings(seasonConfig.forecastAsOfDate, rawEndDate) < 0
       ? seasonConfig.forecastAsOfDate
       : rawEndDate;
 
-  const workingWeather = isPointInTime
-    ? sliceWeatherForPointInTimeForecast(params.weather, effectiveEndDate)
+  const workingWeather = isAsOfSimulation
+    ? sliceWeatherForPointInTimeForecast(params.weather, effectiveEndDate, {
+        asOfTime: normalizedAsOfTime ?? undefined,
+        leafWetnessConfig: seasonConfig.leafWetnessConfig,
+      })
     : params.weather;
 
   const { daily: fullDaily, hourly, meta } = workingWeather;
   const cultivationContext = buildCultivationContext(seasonConfig);
 
-  // Filter fungicide sprays & observations relevant to this field and <= effectiveEndDate (no future leakage in point-in-time mode!)
-  const seasonSprays = fungicideJournal.filter(
-    (entry) =>
-      isValidDateString(entry.applicationDate) &&
-      compareDateStrings(entry.applicationDate, addCalendarDays(effectiveStartDate, -30)) >= 0 &&
-      compareDateStrings(entry.applicationDate, effectiveEndDate) <= 0
+  // Filter fungicide sprays & observations strictly by fieldId AND <= effectiveEndDate (+ cutoff time if set)
+  const fieldScopedJournal = filterFungicideJournalForField(
+    fungicideJournal,
+    seasonConfig.fieldId
   );
+  const seasonSprays = fieldScopedJournal.filter((entry) => {
+    if (!isValidDateString(entry.applicationDate)) return false;
+    if (compareDateStrings(entry.applicationDate, addCalendarDays(effectiveStartDate, -30)) < 0) {
+      return false;
+    }
+    const endCmp = compareDateStrings(entry.applicationDate, effectiveEndDate);
+    if (endCmp > 0) return false;
+    if (
+      endCmp === 0 &&
+      normalizedAsOfTime &&
+      entry.applicationTime &&
+      entry.applicationTime > normalizedAsOfTime
+    ) {
+      return false;
+    }
+    return true;
+  });
   const executedSprays = seasonSprays.filter((s) => s.status === 'executed');
   const plannedSprays = seasonSprays.filter((s) => s.status === 'planned');
 
   const seasonObservations = observations
-    .filter(
-      (o) =>
-        o.fieldId === seasonConfig.fieldId &&
-        compareDateStrings(o.date, effectiveStartDate) >= 0 &&
-        compareDateStrings(o.date, effectiveEndDate) <= 0
-    )
+    .filter((o) => {
+      if (o.fieldId !== seasonConfig.fieldId) return false;
+      if (compareDateStrings(o.date, effectiveStartDate) < 0) return false;
+      const endCmp = compareDateStrings(o.date, effectiveEndDate);
+      if (endCmp > 0) return false;
+      if (endCmp === 0 && normalizedAsOfTime && o.time && o.time > normalizedAsOfTime) {
+        return false;
+      }
+      return true;
+    })
     .sort((a, b) => compareDateStrings(a.date, b.date));
+
+  // Extract executed spray dates for TOMCAST and Marcuzzo strictly from the unified journal
+  const executedTomcastDates = extractExecutedSprayDatesForDiseases(
+    seasonSprays,
+    TOMCAST_DISEASES,
+    { fieldId: seasonConfig.fieldId, cutoffDate: effectiveEndDate }
+  );
+  const executedBacterialSpotDates = extractExecutedSprayDatesForDiseases(
+    seasonSprays,
+    ['Xanthomonas campestris'],
+    { fieldId: seasonConfig.fieldId, cutoffDate: effectiveEndDate }
+  );
 
   // 2. Run UNMODIFIED disease engines over the FULL season (effectiveStartDate .. effectiveEndDate)
   const selectedDiseases = seasonConfig.selectedDiseases;
@@ -673,6 +825,7 @@ export function runHistoricalSeasonAnalysis(
           fieldToday: effectiveEndDate,
           mode: 'archive',
           config: tomcastConfig,
+          actualApplicationDates: executedTomcastDates,
         })
       : null;
 
@@ -709,6 +862,7 @@ export function runHistoricalSeasonAnalysis(
           ...seasonConfig.bacterialSpotConfig,
           vegetationStartDate: effectiveStartDate,
         },
+        executedApplicationDates: executedBacterialSpotDates,
       })
     : null;
 
@@ -925,6 +1079,7 @@ export function runHistoricalSeasonAnalysis(
   const fungicideProtection = evaluateFungicideProtection({
     selectedDiseases,
     journal: seasonSprays,
+    fieldId: seasonConfig.fieldId,
     hourly,
     daily: fullDaily,
     requestedStartDate: effectiveStartDate,
@@ -1182,9 +1337,15 @@ export function runHistoricalSeasonAnalysis(
     effectiveEndDate,
     displayStartDate,
     displayEndDate,
-    analysisMode: isPointInTime ? 'point_in_time_forecast' : 'retrospective_historical',
-    forecastAsOfDate: isPointInTime ? effectiveEndDate : null,
-    futureDataExcludedAfterDate: isPointInTime ? effectiveEndDate : null,
+    analysisMode: seasonConfig.analysisMode,
+    canonicalValidationMode,
+    forecastAsOfDate: isAsOfSimulation ? effectiveEndDate : null,
+    forecastAsOfTime: isAsOfSimulation ? normalizedAsOfTime : null,
+    futureDataExcludedAfterDate: isAsOfSimulation ? effectiveEndDate : null,
+    historicalForecastArchiveUnavailable,
+    historicalForecastNoticeCode: historicalForecastArchiveUnavailable
+      ? 'HISTORICAL_FORECAST_ARCHIVE_UNAVAILABLE'
+      : null,
     fieldTimeZone: meta.timezone,
     weatherSourceSummary,
     weatherMeta: meta,

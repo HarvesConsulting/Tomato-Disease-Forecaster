@@ -7,10 +7,9 @@ import type {
   RainData,
   SprayTreatment,
   IntegratedTreatment,
-  RiskDay,
-  DiseaseKey,
   ExtendedDiseaseKey,
-  ProtectionInfectionRiskLevel,
+  LegacyComparativeSnapshot,
+  PotentialMergeAdvisory,
 } from '../types';
 import {
   fetchCombinedWeather,
@@ -42,10 +41,17 @@ import { calculateBacterialSpeckForecast } from '../services/bacterialSpeckEngin
 import { calculateBotrytisForecast } from '../services/botrytisEngine';
 import { calculateLeafMoldForecast } from '../services/leafMoldEngine';
 import { calculatePowderyMildewForecast } from '../services/powderyMildewEngine';
+import { evaluateFungicideProtection } from '../services/fungicideProtectionEngine';
 import {
-  evaluateFungicideProtection,
-  type DiseaseRiskDaySignal,
-} from '../services/fungicideProtectionEngine';
+  buildUnifiedDiseaseRiskAssessments,
+  evaluateSafeTreatmentMerge,
+  extractExecutedSprayDatesForDiseases,
+  filterFungicideJournalForField,
+  hasSuitableSprayWindowOnDate,
+  isSpraySuppressedByResidualProtection,
+  selectMeteorologicallySafeSprayDate,
+  type PlannedTreatmentCandidate,
+} from '../services/integratedPlannerEngine';
 import {
   addCalendarDays,
   compareDateStrings,
@@ -77,6 +83,11 @@ export function resolveTomcastContextStartDate(
   if (!hasTomcastSelected) return undefined;
 
   const cfg = normalizeAndValidateTomcastConfig(inputs.tomcastConfig);
+  const executedJournalTomcastDates = extractExecutedSprayDatesForDiseases(
+    inputs.fungicideJournal,
+    TOMCAST_DISEASES,
+    { fieldId: inputs.fieldId }
+  );
   const candidates: string[] = [];
   if (cfg.cropPlantingDate && isValidDateString(cfg.cropPlantingDate)) {
     candidates.push(cfg.cropPlantingDate);
@@ -84,6 +95,7 @@ export function resolveTomcastContextStartDate(
   if (cfg.lastTomcastApplicationDate && isValidDateString(cfg.lastTomcastApplicationDate)) {
     candidates.push(cfg.lastTomcastApplicationDate);
   }
+  candidates.push(...executedJournalTomcastDates);
 
   if (candidates.length === 0) {
     // Even without planting/application date, Cornell 11:00 boundary needs 1 extra prior day
@@ -142,9 +154,16 @@ export function resolveBacterialSpotContextStartDate(
 ): string | undefined {
   if (!inputs.selectedDiseases.includes('Xanthomonas campestris')) return undefined;
   const cfg = normalizeAndValidateBacterialSpotConfig(inputs.bacterialSpotConfig);
-  const candidates = [cfg.vegetationStartDate, cfg.lastConfirmedApplicationDate].filter(
-    (d): d is string => Boolean(d && isValidDateString(d))
+  const executedBSpotDates = extractExecutedSprayDatesForDiseases(
+    inputs.fungicideJournal,
+    ['Xanthomonas campestris'],
+    { fieldId: inputs.fieldId }
   );
+  const candidates = [
+    cfg.vegetationStartDate,
+    cfg.lastConfirmedApplicationDate,
+    ...executedBSpotDates,
+  ].filter((d): d is string => Boolean(d && isValidDateString(d)));
   if (candidates.length === 0) return undefined;
   let earliest = candidates.sort(compareDateStrings)[0];
   if (isValidDateString(inputs.plantingDate)) {
@@ -162,11 +181,10 @@ export function resolveFungicideJournalContextStartDate(
   inputs: PredictionInput
 ): string | undefined {
   const candidates: string[] = [];
-  if (inputs.fungicideJournal && inputs.fungicideJournal.length > 0) {
-    for (const entry of inputs.fungicideJournal) {
-      if (entry.status === 'executed' && isValidDateString(entry.applicationDate)) {
-        candidates.push(entry.applicationDate);
-      }
+  const fieldScoped = filterFungicideJournalForField(inputs.fungicideJournal, inputs.fieldId);
+  for (const entry of fieldScoped) {
+    if (entry.status === 'executed' && isValidDateString(entry.applicationDate)) {
+      candidates.push(entry.applicationDate);
     }
   }
   if (inputs.lastApplicationDate && isValidDateString(inputs.lastApplicationDate)) {
@@ -371,91 +389,33 @@ export function buildPredictionResult(
       compareDateStrings(r.localDate, requestedEnd) <= 0
   );
 
+  // Unmodified meteorological spray-window engine
   const suitableHours = extractSuitableSprayHours(hourly);
   const lastApplicationDateStr =
     inputs.lastApplicationDate && isValidDateString(inputs.lastApplicationDate)
       ? inputs.lastApplicationDate
       : undefined;
 
-  // 1. Late Blight (Main Model)
-  // In forecast mode, minRecommendedDateStr = requestedStart (>= fieldToday),
-  // guaranteeing past dates are NEVER included in recommended future treatments.
-  const lateBlightDateStrings = inputs.selectedDiseases.includes('Phytophthora infestans')
-    ? computeMultiSpraySchedule(
-        fullDaily,
-        fullRain,
-        inputs.plantingDate,
-        inputs.mode,
-        lastApplicationDateStr,
-        inputs.mode === 'forecast' ? requestedStart : undefined
-      )
-        .map((d) => toCanonicalDateStr(d))
-        .filter((s): s is string => {
-          if (!s) return false;
-          if (inputs.mode === 'forecast' && compareDateStrings(s, requestedStart) < 0) {
-            return false;
-          }
-          return true;
-        })
-    : [];
-
-  const lateBlightTreatments = generateSprayTreatments(
-    lateBlightDateStrings,
-    rotationLateBlight,
-    fullDaily,
-    fullRain,
-    suitableHours,
-    inputs.plantingDate,
-    lastApplicationDateStr
+  // 1. Unified Field-Isolated Fungicide Journal Extraction (Single Source of Truth)
+  // Planned sprays (`status === 'planned'`) NEVER feed cycle resets in TOMCAST or Marcuzzo.
+  // Field A sprays NEVER leak into Field B.
+  const fieldScopedJournal = filterFungicideJournalForField(
+    inputs.fungicideJournal,
+    inputs.fieldId
+  );
+  const executedTomcastDates = extractExecutedSprayDatesForDiseases(
+    fieldScopedJournal,
+    TOMCAST_DISEASES,
+    { fieldId: inputs.fieldId, cutoffDate: requestedEnd }
+  );
+  const executedBacterialSpotDates = extractExecutedSprayDatesForDiseases(
+    fieldScopedJournal,
+    ['Xanthomonas campestris'],
+    { fieldId: inputs.fieldId, cutoffDate: requestedEnd }
   );
 
-  // 2. Risk evaluation on requested period (respecting insufficient_data)
-  const lateBlightRisks: RiskDay[] = [];
-  const grayMoldRisks: RiskDay[] = [];
-  const bacteriosisRisks: RiskDay[] = [];
-
-  const insufficientCounts: Record<DiseaseKey, number> = {
-    'Phytophthora infestans': 0,
-    'Botrytis cinerea': 0,
-    'Alternaria solani': 0,
-    'Septoria lycopersici': 0,
-    'Colletotrichum spp.': 0,
-    'Xanthomonas campestris': 0,
-  };
-
-  for (const d of requestedDaily) {
-    const lbStatus = evaluateLateBlightDay(d);
-    if (lbStatus === 'risk') {
-      lateBlightRisks.push({ date: d.date, localDate: d.localDate, favorableHours: d.condHours });
-    } else if (lbStatus === 'insufficient_data') {
-      insufficientCounts['Phytophthora infestans']++;
-    }
-
-    const gmStatus = evaluateGrayMoldDay(d);
-    if (gmStatus === 'risk') {
-      grayMoldRisks.push({
-        date: d.date,
-        localDate: d.localDate,
-        favorableHours: d.grayMoldFavorableHours,
-      });
-    } else if (gmStatus === 'insufficient_data') {
-      insufficientCounts['Botrytis cinerea']++;
-    }
-
-    const bacStatus = evaluateBacterialDay(d, d.precipitationSum ?? d.rain ?? null);
-    if (bacStatus === 'risk') {
-      bacteriosisRisks.push({
-        date: d.date,
-        localDate: d.localDate,
-        favorableHours: d.bacteriosisFavorableHours,
-      });
-    } else if (bacStatus === 'insufficient_data') {
-      insufficientCounts['Xanthomonas campestris']++;
-    }
-  }
-
-  // 2b. TOMCAST Engine for Alternaria solani, Septoria lycopersici, and Colletotrichum spp.
-  // Shared weather favorability assessment — NEVER creates 3 duplicate treatments.
+  // 2. Scientific & Dedicated Mathematical Disease Models (Unmodified Formulas)
+  // 2a. TOMCAST (Alternaria solani, Septoria lycopersici, Colletotrichum spp.)
   const selectedTomcastDiseases = inputs.selectedDiseases.filter(isTomcastDisease);
   const tomcastResult =
     selectedTomcastDiseases.length > 0
@@ -468,12 +428,12 @@ export function buildPredictionResult(
           fieldToday: meta.fieldToday,
           mode: inputs.mode,
           config: inputs.tomcastConfig,
+          actualApplicationDates: executedTomcastDates,
         })
       : null;
 
-  // 2c. Scientific BLITECAST Engine (Wallin + Hyre) for Phytophthora infestans
-  // Note: Historical matrix levels 1 & 2 are NOT auto-converted into modern fungicide schedules,
-  // and seasonal SV accumulation is NEVER reset after fungicide applications.
+  // 2b. Scientific BLITECAST (Wallin + Hyre) for Phytophthora infestans
+  // Seasonal cumulative SV & Hyre favorable days NEVER reset after fungicide applications.
   const blitecastResult = inputs.selectedDiseases.includes('Phytophthora infestans')
     ? calculateBlitecastForecast({
         hourly,
@@ -487,7 +447,7 @@ export function buildPredictionResult(
       })
     : null;
 
-  // 2d. Specialized engines for other tomato diseases (strictly separated by scientific validity tier)
+  // 2c. Validated Marcuzzo (2009) & Dedicated Stage-5 Heuristic Engines
   const bacterialSpotResult = inputs.selectedDiseases.includes('Xanthomonas campestris')
     ? calculateBacterialSpotForecast({
         daily: fullDaily,
@@ -496,6 +456,7 @@ export function buildPredictionResult(
         mode: inputs.mode,
         config: inputs.bacterialSpotConfig,
         cultivationContext: inputs.cultivationContext,
+        executedApplicationDates: executedBacterialSpotDates,
       })
     : null;
 
@@ -561,103 +522,139 @@ export function buildPredictionResult(
       }
     : null;
 
-  const tomcastRiskDays: RiskDay[] = [];
-  if (tomcastResult) {
-    for (const td of tomcastResult.displaySeries) {
-      if (td.thresholdStatus === 'reached') {
-        tomcastRiskDays.push({
-          date: fieldLocalToLegacyDate(td.periodDate, 12, 0),
-          localDate: td.periodDate,
-          favorableHours: td.dsv ?? 0,
+  // 3. Single Source of Truth Disease Risk Assessment (Zero Legacy Heuristic Coupling!)
+  // Pipeline: Weather Data -> Mathematical Disease Model -> Risk Level
+  const unified = buildUnifiedDiseaseRiskAssessments({
+    inputs,
+    requestedDaily,
+    hourly,
+    requestedStartDate: requestedStart,
+    requestedEndDate: requestedEnd,
+    fieldToday: meta.fieldToday,
+    tomcast: tomcastResult,
+    blitecast: blitecastResult,
+    otherDiseaseModels,
+  });
+
+  const {
+    diseaseRiskLevels,
+    diseaseDailyRiskSignals,
+    unifiedDiseaseRisks,
+    allRiskDays,
+    diseaseRiskDays,
+    diseaseInsufficientDataDays,
+  } = unified;
+
+  // 4. Residual Fungicide Protection Assessment (Strictly Independent of Meteorological Risk!)
+  // Pipeline: Risk Level -> Residual Fungicide Protection
+  const mergedConfirmedSymptoms = {
+    ...(inputs.fungicideProtectionConfig?.confirmedDiseaseSymptoms ?? {}),
+  };
+  if (inputs.blitecastConfig?.confirmedLateBlightNearby) {
+    mergedConfirmedSymptoms['Phytophthora infestans'] = true;
+  }
+
+  const fungicideProtection = evaluateFungicideProtection({
+    selectedDiseases: inputs.selectedDiseases as ExtendedDiseaseKey[],
+    journal: fieldScopedJournal,
+    fieldId: inputs.fieldId,
+    legacyLastApplicationDate: inputs.lastApplicationDate,
+    config: {
+      ...inputs.fungicideProtectionConfig,
+      confirmedDiseaseSymptoms: mergedConfirmedSymptoms,
+    },
+    cropStage: inputs.cultivationContext?.cropStage,
+    hourly,
+    daily: fullDaily,
+    requestedStartDate: requestedStart,
+    requestedEndDate: requestedEnd,
+    fieldToday: meta.fieldToday,
+    mode: inputs.mode,
+    diseaseRiskLevels,
+    diseaseDailyRiskSignals,
+  });
+
+  // 5. Protection-Aware & Meteorological-Window-Aware Spray Need Generation
+  // Pipeline: Residual Fungicide Protection -> Spray Need -> Suitable Meteorological Spray Window
+  const availableActionDates = requestedDaily
+    .map((d) => d.localDate)
+    .filter((ds) =>
+      inputs.mode === 'forecast' ? compareDateStrings(ds, requestedStart) >= 0 : true
+    );
+
+  const candidates: (PlannedTreatmentCandidate & { sprayEntry: SprayTreatment })[] = [];
+  const lateBlightTreatments: SprayTreatment[] = [];
+  const otherDiseasesTreatments: { name: string; entries: SprayTreatment[] }[] = [];
+
+  // 5a. Late Blight (BLITECAST-driven; NEVER uses 1975 5/7-day potato spray intervals or legacy computeMultiSpraySchedule)
+  const lbSummary = unifiedDiseaseRisks['Phytophthora infestans'];
+  if (lbSummary && lbSummary.infectionRiskLevel === 'high' && lbSummary.recommendedActionDates.length > 0) {
+    const lbProt = fungicideProtection.byDisease['Phytophthora infestans'];
+    const suppression = isSpraySuppressedByResidualProtection(lbProt);
+    if (suppression.suppressed) {
+      lbSummary.suppressedByActiveProtection = true;
+      lbSummary.suppressionReasonCode = suppression.reasonCode;
+    } else {
+      const triggerDate = lbSummary.recommendedActionDates[0];
+      const windowChoice = selectMeteorologicallySafeSprayDate({
+        triggerLocalDate: triggerDate,
+        urgency: lbSummary.urgency,
+        availableDates: availableActionDates,
+        suitableHours,
+      });
+      const built = generateSprayTreatments(
+        [windowChoice.selectedLocalDate],
+        rotationLateBlight,
+        fullDaily,
+        fullRain,
+        suitableHours,
+        inputs.plantingDate,
+        lbProt?.lastExecutedApplication?.applicationDate ?? lastApplicationDateStr
+      );
+      if (built.length > 0) {
+        lateBlightTreatments.push(built[0]);
+        candidates.push({
+          id: `cand-lb-${windowChoice.selectedLocalDate}`,
+          localDate: windowChoice.selectedLocalDate,
+          diseases: ['Phytophthora infestans'],
+          productLabel: built[0].Препарат,
+          sourceModel: 'blitecast',
+          urgency: lbSummary.urgency,
+          suitableWindowAvailable: windowChoice.suitableWindowAvailable,
+          protectionEvaluation: lbProt ?? null,
+          reasonCodes: ['BLITECAST_RISK_TRIGGER'],
+          sprayEntry: built[0],
         });
       }
-      if (td.status !== 'ok') {
-        for (const dKey of TOMCAST_DISEASES) {
-          insufficientCounts[dKey]++;
-        }
+    }
+  }
+
+  // 5b. TOMCAST (Single shared advisory across Alternaria, Septoria, Colletotrichum — NEVER 3 duplicates!)
+  if (tomcastResult && selectedTomcastDiseases.length > 0) {
+    const unprotectedTomcastDiseases: ExtendedDiseaseKey[] = [];
+    for (const td of selectedTomcastDiseases) {
+      const tdSummary = unifiedDiseaseRisks[td];
+      if (!tdSummary) continue;
+      const tdProt = fungicideProtection.byDisease[td];
+      const suppression = isSpraySuppressedByResidualProtection(tdProt);
+      if (suppression.suppressed) {
+        tdSummary.suppressedByActiveProtection = true;
+        tdSummary.suppressionReasonCode = suppression.reasonCode;
+      } else if (tdSummary.infectionRiskLevel === 'high' && tdSummary.recommendedActionDates.length > 0) {
+        unprotectedTomcastDiseases.push(td);
       }
     }
-  }
 
-  const diseaseRiskDays: Record<string, number> = {};
-  const diseaseInsufficientDataDays: Record<string, number> = {};
-  const allRiskDays: { diseaseName: string; riskDays: RiskDay[] }[] = [];
-
-  if (inputs.selectedDiseases.includes('Phytophthora infestans')) {
-    diseaseRiskDays['Phytophthora infestans'] = lateBlightRisks.length;
-    diseaseInsufficientDataDays['Phytophthora infestans'] =
-      insufficientCounts['Phytophthora infestans'];
-    allRiskDays.push({ diseaseName: 'Phytophthora infestans', riskDays: lateBlightRisks });
-  }
-  if (inputs.selectedDiseases.includes('Botrytis cinerea')) {
-    diseaseRiskDays['Botrytis cinerea'] = grayMoldRisks.length;
-    diseaseInsufficientDataDays['Botrytis cinerea'] = insufficientCounts['Botrytis cinerea'];
-    allRiskDays.push({ diseaseName: 'Botrytis cinerea', riskDays: grayMoldRisks });
-  }
-  for (const tomDisease of selectedTomcastDiseases) {
-    diseaseRiskDays[tomDisease] = tomcastRiskDays.length;
-    diseaseInsufficientDataDays[tomDisease] = insufficientCounts[tomDisease];
-    allRiskDays.push({ diseaseName: tomDisease, riskDays: tomcastRiskDays });
-  }
-  if (inputs.selectedDiseases.includes('Xanthomonas campestris')) {
-    diseaseRiskDays['Xanthomonas campestris'] = bacteriosisRisks.length;
-    diseaseInsufficientDataDays['Xanthomonas campestris'] =
-      insufficientCounts['Xanthomonas campestris'];
-    allRiskDays.push({ diseaseName: 'Xanthomonas campestris', riskDays: bacteriosisRisks });
-  }
-
-  const otherDiseasesConfig = [
-    {
-      name: 'Botrytis cinerea',
-      riskDateStrings: grayMoldRisks.map((r) => r.localDate!).filter(Boolean),
-      rotation: rotationGrayMold,
-    },
-    {
-      name: 'Xanthomonas campestris',
-      riskDateStrings: bacteriosisRisks.map((r) => r.localDate!).filter(Boolean),
-      rotation: rotationBacteriosis,
-    },
-  ];
-
-  const otherDiseasesTreatments = otherDiseasesConfig
-    .filter((disease) => inputs.selectedDiseases.includes(disease.name))
-    .map((disease) => {
-      const scheduled = getAdvancedTreatments(disease.riskDateStrings)
-        .map((item) => item.dateStr)
-        .filter((ds) =>
-          inputs.mode === 'forecast' ? compareDateStrings(ds, requestedStart) >= 0 : true
-        );
-      return {
-        name: disease.name,
-        entries: generateSprayTreatments(
-          scheduled,
-          disease.rotation,
-          fullDaily,
-          fullRain,
-          suitableHours,
-          inputs.plantingDate
-        ),
-      };
-    });
-
-  // Single shared TOMCAST preliminary advisory when threshold is reached:
-  // - Never creates 3 duplicate treatments for Alternaria + Septoria + Colletotrichum
-  // - Never auto-assigns a fungicide product solely from a DSV crossing
-  // - Marked as preliminary assessment pending dedicated planner update
-  if (tomcastResult && tomcastResult.thresholdCrossing.reachedInWindow) {
-    let alertDateStr: string | null = null;
-    if (tomcastResult.thresholdCrossing.alreadyReachedBeforeForecast) {
-      // Already exceeded prior to forecast -> warn immediately on requestedStart (do NOT defer to next wet day!)
-      alertDateStr = requestedStart;
-    } else if (tomcastResult.thresholdCrossing.crossingDate) {
-      const crossDate = tomcastResult.thresholdCrossing.crossingDate;
-      alertDateStr =
-        inputs.mode === 'forecast' && compareDateStrings(crossDate, requestedStart) < 0
-          ? requestedStart
-          : crossDate;
-    }
-
-    if (alertDateStr) {
+    if (unprotectedTomcastDiseases.length > 0) {
+      const firstSummary = unifiedDiseaseRisks[unprotectedTomcastDiseases[0]]!;
+      const triggerDate = firstSummary.recommendedActionDates[0];
+      const windowChoice = selectMeteorologicallySafeSprayDate({
+        triggerLocalDate: triggerDate,
+        urgency: firstSummary.urgency,
+        availableDates: availableActionDates,
+        suitableHours,
+      });
+      const alertDateStr = windowChoice.selectedLocalDate;
       const formattedDate = formatCalendarDateDDMMYYYY(alertDateStr);
       const recommendedHours = suitableHours[formattedDate] || [];
       const prevAnchor =
@@ -683,216 +680,279 @@ export function buildPredictionResult(
       };
 
       otherDiseasesTreatments.push({
-        name: selectedTomcastDiseases.join(', '),
+        name: unprotectedTomcastDiseases.join(', '),
         entries: [tomcastAdvisoryEntry],
+      });
+
+      candidates.push({
+        id: `cand-tomcast-${alertDateStr}`,
+        localDate: alertDateStr,
+        diseases: unprotectedTomcastDiseases,
+        productLabel: '__TOMCAST_PRELIMINARY_ASSESSMENT__',
+        sourceModel: 'tomcast',
+        urgency: firstSummary.urgency,
+        suitableWindowAvailable: windowChoice.suitableWindowAvailable,
+        protectionEvaluation: fungicideProtection.byDisease[unprotectedTomcastDiseases[0]] ?? null,
+        reasonCodes: ['TOMCAST_DSV_THRESHOLD_REACHED'],
+        sprayEntry: tomcastAdvisoryEntry,
       });
     }
   }
 
-  // --- Integrated System ---
-  const allTreatments: (SprayTreatment & { disease: string })[] = [];
-  lateBlightTreatments.forEach((tr) =>
-    allTreatments.push({ ...tr, disease: 'Phytophthora infestans' })
-  );
-  otherDiseasesTreatments.forEach((group) => {
-    group.entries.forEach((tr) => allTreatments.push({ ...tr, disease: group.name }));
-  });
+  // 5c. Marcuzzo (Xanthomonas) & Dedicated Stage-5 Heuristics (Botrytis, Pseudomonas, Passalora, Leveillula)
+  const otherActionConfigs: {
+    disease: ExtendedDiseaseKey;
+    rotation: string[];
+    defaultProduct: string;
+  }[] = [
+    {
+      disease: 'Xanthomonas campestris',
+      rotation: rotationBacteriosis,
+      defaultProduct: rotationBacteriosis[0],
+    },
+    {
+      disease: 'Botrytis cinerea',
+      rotation: rotationGrayMold,
+      defaultProduct: rotationGrayMold[0],
+    },
+    {
+      disease: 'Pseudomonas syringae pv. tomato',
+      rotation: rotationBacteriosis,
+      defaultProduct: rotationBacteriosis[0],
+    },
+    {
+      disease: 'Passalora fulva',
+      rotation: ['__LEAF_MOLD_PRELIMINARY_ASSESSMENT__'],
+      defaultProduct: '__LEAF_MOLD_PRELIMINARY_ASSESSMENT__',
+    },
+    {
+      disease: 'Leveillula taurica',
+      rotation: ['__POWDERY_MILDEW_PRELIMINARY_ASSESSMENT__'],
+      defaultProduct: '__POWDERY_MILDEW_PRELIMINARY_ASSESSMENT__',
+    },
+  ];
 
-  const integratedMap: Record<
-    string,
-    { dateStr: string; treatments: (SprayTreatment & { disease: string })[] }
-  > = {};
+  for (const cfg of otherActionConfigs) {
+    if (!inputs.selectedDiseases.includes(cfg.disease)) continue;
+    const summary = unifiedDiseaseRisks[cfg.disease];
+    if (!summary) continue;
 
-  allTreatments
-    .sort((a, b) => {
-      const aStr = a.localDate ?? parseDDMMYYYYToDateStr(a.Дата);
-      const bStr = b.localDate ?? parseDDMMYYYYToDateStr(b.Дата);
-      return compareDateStrings(aStr, bStr);
-    })
-    .forEach((tr) => {
-      const dateStr = tr.localDate ?? parseDDMMYYYYToDateStr(tr.Дата);
-      let merged = false;
-      for (const key in integratedMap) {
-        const existingDateStr = integratedMap[key].dateStr;
-        if (Math.abs(diffCalendarDays(dateStr, existingDateStr)) <= 3) {
-          integratedMap[key].treatments.push(tr);
-          merged = true;
-          break;
-        }
-      }
-      if (!merged) {
-        integratedMap[tr.Дата] = { dateStr, treatments: [tr] };
-      }
+    const prot = fungicideProtection.byDisease[cfg.disease];
+    const suppression = isSpraySuppressedByResidualProtection(prot);
+    if (suppression.suppressed) {
+      summary.suppressedByActiveProtection = true;
+      summary.suppressionReasonCode = suppression.reasonCode;
+      continue;
+    }
+
+    if (summary.infectionRiskLevel !== 'high' || summary.recommendedActionDates.length === 0) {
+      continue;
+    }
+
+    const triggerDate = summary.recommendedActionDates[0];
+    const windowChoice = selectMeteorologicallySafeSprayDate({
+      triggerLocalDate: triggerDate,
+      urgency: summary.urgency,
+      availableDates: availableActionDates,
+      suitableHours,
     });
+    const chosenDate = windowChoice.selectedLocalDate;
+    const entries = generateSprayTreatments(
+      [chosenDate],
+      cfg.rotation,
+      fullDaily,
+      fullRain,
+      suitableHours,
+      inputs.plantingDate,
+      prot?.lastExecutedApplication?.applicationDate
+    );
 
-  const integratedSystem: IntegratedTreatment[] = Object.values(integratedMap)
-    .sort((a, b) => compareDateStrings(a.dateStr, b.dateStr))
-    .map((group, index) => {
-      const uniqueProducts = [...new Set(group.treatments.map((tr) => tr.Препарат))];
-      const uniqueRecs = [...new Set(group.treatments.map((tr) => tr.Рекомендація))];
-      const uniqueDiseases = [...new Set(group.treatments.map((tr) => tr.disease))];
-
-      return {
-        Номер: index + 1,
-        Дата: formatCalendarDateDDMMYYYY(group.dateStr),
-        localDate: group.dateStr,
-        Препарат: uniqueProducts.join(', '),
-        Рекомендація: uniqueRecs,
-        backData: group.treatments[0].backData,
-        Хвороби: uniqueDiseases.join(', '),
-      };
-    });
-
-  // 2e. Residual Fungicide Protection Module (strictly separated from meteorological infection risk!)
-  // Application of a fungicide NEVER reduces or zeroes out infection risk levels or risk signals.
-  const diseaseRiskLevels: Partial<Record<ExtendedDiseaseKey, ProtectionInfectionRiskLevel>> = {};
-  const diseaseDailyRiskSignals: Partial<Record<ExtendedDiseaseKey, DiseaseRiskDaySignal[]>> = {};
-
-  if (blitecastResult) {
-    const st = blitecastResult.projectedRiskStatus;
-    diseaseRiskLevels['Phytophthora infestans'] =
-      st === 'confirmed_disease_alert' ||
-      st === 'high_pressure' ||
-      st === 'elevated_pressure' ||
-      st === 'first_signal_reached'
-        ? 'high'
-        : st === 'warning'
-          ? 'moderate'
-          : 'low';
-    diseaseDailyRiskSignals['Phytophthora infestans'] = blitecastResult.displaySeries.map((d) => {
-      const mLevel = d.matrixResult?.level ?? -1;
-      const idx =
-        mLevel === 2
-          ? 95
-          : mLevel === 1
-            ? 75
-            : mLevel === 0
-              ? 55
-              : Math.min(90, Math.round((d.cumulativeSV / blitecastResult.wallinThresholdSV) * 70));
-      const lvl: ProtectionInfectionRiskLevel =
-        mLevel >= 1 || d.cumulativeSV >= blitecastResult.wallinThresholdSV
-          ? 'high'
-          : mLevel === 0 || d.dailySV >= 2
-            ? 'moderate'
-            : 'low';
-      return { localDate: d.localDate, infectionRiskIndex: idx, infectionRiskLevel: lvl };
-    });
-  }
-
-  if (tomcastResult) {
-    const tomLevel: ProtectionInfectionRiskLevel =
-      tomcastResult.projectedStatus === 'reached'
-        ? 'high'
-        : tomcastResult.projectedStatus === 'approaching' ||
-            tomcastResult.projectedStatus === 'accumulating'
-          ? 'moderate'
-          : tomcastResult.projectedStatus === 'incomplete' ||
-              tomcastResult.projectedStatus === 'unknown_baseline'
-            ? 'unknown'
-            : 'low';
-
-    const tomSignals: DiseaseRiskDaySignal[] = tomcastResult.displaySeries.map((d) => ({
-      localDate: d.periodDate,
-      infectionRiskIndex:
-        d.status === 'ok' ? Math.min(100, Math.round(d.thresholdProgress)) : null,
-      infectionRiskLevel:
-        d.status !== 'ok'
-          ? 'unknown'
-          : d.thresholdStatus === 'reached'
-            ? 'high'
-            : d.thresholdStatus === 'approaching' || d.thresholdStatus === 'accumulating'
-              ? 'moderate'
-              : 'low',
-    }));
-
-    for (const tdKey of selectedTomcastDiseases) {
-      diseaseRiskLevels[tdKey] = tomLevel;
-      diseaseDailyRiskSignals[tdKey] = tomSignals;
+    if (entries.length > 0) {
+      otherDiseasesTreatments.push({
+        name: cfg.disease,
+        entries,
+      });
+      candidates.push({
+        id: `cand-${cfg.disease}-${chosenDate}`,
+        localDate: chosenDate,
+        diseases: [cfg.disease],
+        productLabel: entries[0].Препарат,
+        sourceModel: summary.sourceModel,
+        urgency: summary.urgency,
+        suitableWindowAvailable: windowChoice.suitableWindowAvailable,
+        protectionEvaluation: prot ?? null,
+        reasonCodes: [`${summary.sourceModel.toUpperCase()}_RISK_TRIGGER`],
+        sprayEntry: entries[0],
+      });
     }
   }
 
-  if (bacterialSpotResult) {
-    const bspotLevel: ProtectionInfectionRiskLevel = bacterialSpotResult.thresholdReached
-      ? 'high'
-      : bacterialSpotResult.projectedCycleSE >= bacterialSpotResult.activeThreshold * 0.7
-        ? 'moderate'
-        : 'low';
-    diseaseRiskLevels['Xanthomonas campestris'] = bspotLevel;
-    diseaseDailyRiskSignals['Xanthomonas campestris'] = bacterialSpotResult.displaySeries.map(
-      (d) => ({
-        localDate: d.localDate,
-        infectionRiskIndex:
-          d.status === 'incomplete'
-            ? null
-            : Math.min(
-                100,
-                Math.round((d.cycleAccumulatedSE / bacterialSpotResult.activeThreshold) * 100)
-              ),
-        infectionRiskLevel:
-          d.status === 'incomplete'
-            ? 'unknown'
-            : d.cycleAccumulatedSE >= bacterialSpotResult.activeThreshold
-              ? 'high'
-              : d.cycleAccumulatedSE >= bacterialSpotResult.activeThreshold * 0.7
-                ? 'moderate'
-                : 'low',
-      })
-    );
+  // 6. Safe Integrated Protection System Assembly (NO unconditional <= 3-day auto-merge!)
+  const sortedCandidates = [...candidates].sort((a, b) =>
+    compareDateStrings(a.localDate, b.localDate)
+  );
+
+  interface IntegratedBucket {
+    localDate: string;
+    items: (PlannedTreatmentCandidate & { sprayEntry: SprayTreatment })[];
+    mergeStatus: IntegratedTreatment['mergeStatus'];
+    requiresAgronomistConfirmation: boolean;
+    potentialMergeAdvisory: PotentialMergeAdvisory | null;
+    reasonCodes: string[];
   }
 
-  const mapHeuristicLevel = (
-    lvl: 'low' | 'moderate' | 'elevated'
-  ): ProtectionInfectionRiskLevel =>
-    lvl === 'elevated' ? 'high' : lvl === 'moderate' ? 'moderate' : 'low';
+  const buckets: IntegratedBucket[] = [];
+  const potentialMergeAdvisories: PotentialMergeAdvisory[] = [];
 
-  if (bacterialSpeckResult) {
-    diseaseRiskLevels['Pseudomonas syringae pv. tomato'] = mapHeuristicLevel(
-      bacterialSpeckResult.projectedLevel
-    );
-  }
-  if (botrytisResult) {
-    diseaseRiskLevels['Botrytis cinerea'] = mapHeuristicLevel(botrytisResult.projectedLevel);
-  }
-  if (leafMoldResult) {
-    diseaseRiskLevels['Passalora fulva'] = mapHeuristicLevel(leafMoldResult.projectedLevel);
-  }
-  if (powderyMildewResult) {
-    diseaseRiskLevels['Leveillula taurica'] = mapHeuristicLevel(
-      powderyMildewResult.projectedLevel
-    );
+  for (const cand of sortedCandidates) {
+    let autoMerged = false;
+    let flaggedMergeDecision: ReturnType<typeof evaluateSafeTreatmentMerge> | null = null;
+
+    for (const bucket of buckets) {
+      const representative = bucket.items[0];
+      const decision = evaluateSafeTreatmentMerge({
+        existing: representative,
+        incoming: cand,
+        suitableHours,
+        verifiedTankMixRules: inputs.verifiedTankMixRules,
+      });
+
+      if (decision.shouldAutoMerge) {
+        bucket.localDate = decision.targetLocalDate;
+        bucket.items.push(cand);
+        bucket.mergeStatus = 'merged_verified';
+        bucket.reasonCodes = Array.from(new Set([...bucket.reasonCodes, ...decision.reasonCodes]));
+        autoMerged = true;
+        break;
+      }
+
+      if (decision.advisory) {
+        flaggedMergeDecision = decision;
+        if (decision.requiresAgronomistConfirmation) {
+          bucket.mergeStatus = 'potential_merge_requires_confirmation';
+          bucket.requiresAgronomistConfirmation = true;
+          bucket.potentialMergeAdvisory = decision.advisory;
+          bucket.reasonCodes = Array.from(new Set([...bucket.reasonCodes, ...decision.reasonCodes]));
+        }
+        potentialMergeAdvisories.push(decision.advisory);
+        break;
+      }
+
+      if (
+        decision.mergeStatus === 'kept_separate_urgent_or_window' ||
+        decision.mergeStatus === 'kept_separate_incompatible'
+      ) {
+        flaggedMergeDecision = decision;
+      }
+    }
+
+    if (!autoMerged) {
+      buckets.push({
+        localDate: cand.localDate,
+        items: [cand],
+        mergeStatus: flaggedMergeDecision?.mergeStatus ?? 'standalone',
+        requiresAgronomistConfirmation: Boolean(
+          flaggedMergeDecision?.requiresAgronomistConfirmation
+        ),
+        potentialMergeAdvisory: flaggedMergeDecision?.advisory ?? null,
+        reasonCodes: flaggedMergeDecision
+          ? Array.from(new Set([...cand.reasonCodes, ...flaggedMergeDecision.reasonCodes]))
+          : [...cand.reasonCodes],
+      });
+    }
   }
 
-  const mergedConfirmedSymptoms = {
-    ...(inputs.fungicideProtectionConfig?.confirmedDiseaseSymptoms ?? {}),
-  };
-  if (inputs.blitecastConfig?.confirmedLateBlightNearby) {
-    mergedConfirmedSymptoms['Phytophthora infestans'] = true;
-  }
+  const integratedSystem: IntegratedTreatment[] = buckets
+    .sort((a, b) => compareDateStrings(a.localDate, b.localDate))
+    .map((bucket, index) => {
+      const uniqueProducts = [...new Set(bucket.items.map((it) => it.sprayEntry.Препарат))];
+      const uniqueRecs = [...new Set(bucket.items.map((it) => it.sprayEntry.Рекомендація))];
+      const uniqueDiseases = [
+        ...new Set(bucket.items.flatMap((it) => it.diseases)),
+      ];
+      const uniqueSourceModels = [...new Set(bucket.items.map((it) => it.sourceModel))];
+      const highestUrgency = bucket.items.some((it) => it.urgency === 'urgent')
+        ? 'urgent'
+        : bucket.items.some((it) => it.urgency === 'standard')
+          ? 'standard'
+          : 'advisory';
 
-  const fungicideProtection = evaluateFungicideProtection({
-    selectedDiseases: inputs.selectedDiseases as ExtendedDiseaseKey[],
-    journal: inputs.fungicideJournal ?? [],
-    legacyLastApplicationDate: inputs.lastApplicationDate,
-    config: {
-      ...inputs.fungicideProtectionConfig,
-      confirmedDiseaseSymptoms: mergedConfirmedSymptoms,
-    },
-    cropStage: inputs.cultivationContext?.cropStage,
-    hourly,
-    daily: fullDaily,
-    requestedStartDate: requestedStart,
-    requestedEndDate: requestedEnd,
-    fieldToday: meta.fieldToday,
-    mode: inputs.mode,
-    diseaseRiskLevels,
-    diseaseDailyRiskSignals,
-  });
+      return {
+        Номер: index + 1,
+        Дата: formatCalendarDateDDMMYYYY(bucket.localDate),
+        localDate: bucket.localDate,
+        Препарат: uniqueProducts.join(', '),
+        Рекомендація: uniqueRecs,
+        backData: bucket.items[0].sprayEntry.backData,
+        Хвороби: uniqueDiseases.join(', '),
+        urgency: highestUrgency,
+        sourceModels: uniqueSourceModels,
+        suitableWindowAvailable: hasSuitableSprayWindowOnDate(bucket.localDate, suitableHours),
+        mergeStatus: bucket.mergeStatus,
+        requiresAgronomistConfirmation: bucket.requiresAgronomistConfirmation,
+        potentialMergeAdvisory: bucket.potentialMergeAdvisory,
+        advisoryReasonCodes: bucket.reasonCodes,
+      };
+    });
+
+  // 7. Optional Legacy Comparative Snapshot (STRICTLY experimental/comparative; NEVER drives main plan)
+  let legacyComparative: LegacyComparativeSnapshot | null = null;
+  if (inputs.useLegacyComparativeMode) {
+    const legacyLateBlightDates = inputs.selectedDiseases.includes('Phytophthora infestans')
+      ? computeMultiSpraySchedule(
+          fullDaily,
+          fullRain,
+          inputs.plantingDate,
+          inputs.mode,
+          lastApplicationDateStr,
+          inputs.mode === 'forecast' ? requestedStart : undefined
+        )
+          .map((d) => toCanonicalDateStr(d))
+          .filter((s): s is string => {
+            if (!s) return false;
+            if (inputs.mode === 'forecast' && compareDateStrings(s, requestedStart) < 0) {
+              return false;
+            }
+            return true;
+          })
+      : [];
+
+    const legacyCounts: Record<string, number> = {};
+    let lbCount = 0;
+    let gmCount = 0;
+    let bacCount = 0;
+    for (const d of requestedDaily) {
+      if (evaluateLateBlightDay(d) === 'risk') lbCount++;
+      if (evaluateGrayMoldDay(d) === 'risk') gmCount++;
+      if (evaluateBacterialDay(d, d.precipitationSum ?? d.rain ?? null) === 'risk') bacCount++;
+    }
+    legacyCounts['Phytophthora infestans'] = lbCount;
+    legacyCounts['Botrytis cinerea'] = gmCount;
+    legacyCounts['Xanthomonas campestris'] = bacCount;
+
+    legacyComparative = {
+      lateBlight: generateSprayTreatments(
+        legacyLateBlightDates,
+        rotationLateBlight,
+        fullDaily,
+        fullRain,
+        suitableHours,
+        inputs.plantingDate,
+        lastApplicationDateStr
+      ),
+      diseaseRiskDays: legacyCounts,
+      isExperimentalComparativeOnly: true,
+    };
+  }
 
   return {
     inputs,
     lateBlight: lateBlightTreatments,
     otherDiseases: otherDiseasesTreatments,
     integratedSystem,
+    unifiedDiseaseRisks,
+    potentialMergeAdvisories,
+    legacyComparative,
     diagnostics: requestedDaily,
     contextDiagnostics,
     rainDaily: requestedRain,

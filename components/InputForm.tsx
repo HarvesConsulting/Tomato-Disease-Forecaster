@@ -11,6 +11,7 @@ import type {
   HeuristicThresholdsConfig,
   LeafWetnessConfig,
   PredictionInput,
+  SavedFieldProfile,
   TomcastConfig,
   TomcastStrategyPreset,
 } from '../types';
@@ -44,6 +45,9 @@ interface InputFormProps {
   onGenerate: (inputs: PredictionInput) => void;
   isLoading: boolean;
   onOpenValidation?: () => void;
+  initialProfile?: SavedFieldProfile | null;
+  externalJournal?: FungicideApplicationEntry[];
+  onExternalJournalChange?: (entries: FungicideApplicationEntry[]) => void;
 }
 
 const ALL_DISEASES = [
@@ -88,7 +92,14 @@ const useOnClickOutside = (ref: React.RefObject<HTMLElement>, handler: (event: M
 };
 
 
-export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading, onOpenValidation }) => {
+export const InputForm: React.FC<InputFormProps> = ({
+  onGenerate,
+  isLoading,
+  onOpenValidation,
+  initialProfile,
+  externalJournal,
+  onExternalJournalChange,
+}) => {
   const { t } = useTranslation();
   
   // State for form fields that MUST trigger re-renders
@@ -360,12 +371,60 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading, onO
   });
 
   useEffect(() => {
+    if (externalJournal) {
+      setFungicideJournal(externalJournal);
+    }
+  }, [externalJournal]);
+
+  const handleJournalChange = (next: FungicideApplicationEntry[]) => {
+    setFungicideJournal(next);
+    if (onExternalJournalChange) {
+      onExternalJournalChange(next);
+    }
+  };
+
+  useEffect(() => {
     try {
       localStorage.setItem('fungicideJournal', JSON.stringify(fungicideJournal));
     } catch {
       // Ignore storage quota errors
     }
   }, [fungicideJournal]);
+
+  // Sync coordinates and crop context when an existing SavedFieldProfile is opened in Expert mode
+  useEffect(() => {
+    if (!initialProfile) return;
+    const latStr = initialProfile.lat.toFixed(6);
+    const lonStr = initialProfile.lon.toFixed(6);
+    coordsRef.current = { lat: latStr, lon: lonStr };
+    if (mapRef.current) {
+      mapRef.current.setView([initialProfile.lat, initialProfile.lon], 10);
+      if (markerRef.current) {
+        markerRef.current.setLatLng([initialProfile.lat, initialProfile.lon]);
+      }
+    }
+    if (coordsDisplayRef.current) {
+      coordsDisplayRef.current.textContent = t('mapCoordinates', {
+        lat: initialProfile.lat.toFixed(4),
+        lon: initialProfile.lon.toFixed(4),
+      });
+    }
+    setCultivationContext((prev) => ({
+      ...prev,
+      cultivationType: initialProfile.cultivationType,
+      cropStage: initialProfile.cropStage ?? prev.cropStage,
+      overheadIrrigation: Boolean(initialProfile.overheadIrrigation),
+      damagedTissuesPresent: Boolean(initialProfile.damagedTissuesPresent),
+    }));
+    if (initialProfile.selectedDiseases && initialProfile.selectedDiseases.length > 0) {
+      setSelectedDiseases([...initialProfile.selectedDiseases]);
+    }
+    if (initialProfile.plantingDate) {
+      setTomcastConfig((prev) => ({ ...prev, cropPlantingDate: initialProfile.plantingDate }));
+      setBlitecastConfig((prev) => ({ ...prev, vegetationStartDate: initialProfile.plantingDate }));
+      setBacterialSpotConfig((prev) => ({ ...prev, vegetationStartDate: initialProfile.plantingDate }));
+    }
+  }, [initialProfile?.id]);
 
   const [fungicideProtectionConfig, setFungicideProtectionConfig] =
     useState<FungicideProtectionConfig>(() => {
@@ -666,6 +725,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading, onO
     }
 
     onGenerate({
+      fieldId: initialProfile?.id,
       lat: parsedLat,
       lon: parsedLon,
       plantingDate,
@@ -888,7 +948,7 @@ export const InputForm: React.FC<InputFormProps> = ({ onGenerate, isLoading, onO
             {/* Fungicide Application Journal & Residual Protection Mode (available in both Forecast and Archive modes) */}
             <FungicideJournalPanel
               journal={fungicideJournal}
-              onChangeJournal={setFungicideJournal}
+              onChangeJournal={handleJournalChange}
               config={fungicideProtectionConfig}
               onChangeConfig={setFungicideProtectionConfig}
               selectedDiseases={selectedDiseases}

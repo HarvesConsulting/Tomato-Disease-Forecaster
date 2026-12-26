@@ -163,6 +163,15 @@ export const validationTranslations = {
     valArchiveFullSeasonLink: 'Відкрити історичне тестування сезону →',
     valIntegratedJournalSummary:
       'Інтегровано журнал обробок: виконаних — {{executed}}, запланованих — {{planned}} (заплановані не трактуються як виконані).',
+    valModeAsOfSimulation: 'Симуляція станом на контрольну дату (As-Of)',
+    valModeHistoricalForecastVerification: 'Історична перевірка прогнозування (архів прогнозів)',
+    valForecastAsOfTimeLabel: 'Час відсікання (опц., HH:mm)',
+    valHistoricalForecastArchiveUnavailableNotice:
+      'Архів історичних прогнозів погоди на минулі дати наразі недоступний. Фактична історична погода НЕ є історичним прогнозом — виконано лише ретроспективну оцінку моделей.',
+    potentialMergeAgronomistConfirmation:
+      "Потенційне об'єднання обробок. Потребує підтвердження агрономом",
+    noSuitableSprayWindowBadge: 'Немає сприятливого метеовікна обприскування',
+    preliminaryDiseaseAssessmentLabel: 'Попередня оцінка ризику (підбір препарату агрономом)',
     valCalibrationHistoryTitle: 'Історія запусків калібрування та валідації',
     valCalibrationModelVersionCol: 'Версія моделі / параметри',
     valCalibrationWeatherSourceCol: 'Джерело погоди',
@@ -331,6 +340,15 @@ export const validationTranslations = {
     valArchiveFullSeasonLink: 'Open Full-Season Historical Validation →',
     valIntegratedJournalSummary:
       'Treatment journal integrated: executed — {{executed}}, planned — {{planned}} (planned sprays are never treated as executed).',
+    valModeAsOfSimulation: 'As-Of Cutoff Simulation (Zero Future Leakage)',
+    valModeHistoricalForecastVerification: 'Historical Forecast Verification (Forecast Archive)',
+    valForecastAsOfTimeLabel: 'Cutoff Time (opt., HH:mm)',
+    valHistoricalForecastArchiveUnavailableNotice:
+      'Archived historical weather forecasts generated on past dates are currently unavailable. Actual historical weather is NEVER a historical forecast — only retrospective model validation is shown.',
+    potentialMergeAgronomistConfirmation:
+      'Potential treatment merge. Requires agronomist confirmation',
+    noSuitableSprayWindowBadge: 'No suitable meteorological spray window',
+    preliminaryDiseaseAssessmentLabel: 'Preliminary risk assessment (agronomist product selection)',
     valCalibrationHistoryTitle: 'Saved Calibration & Validation Run History',
     valCalibrationModelVersionCol: 'Model Version / Parameters',
     valCalibrationWeatherSourceCol: 'Weather Source',

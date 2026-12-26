@@ -479,6 +479,14 @@ export interface BacterialSpotForecastResult {
   activeThreshold: BacterialSpotThresholdPreset;
   effectiveStartDate: string;
   cycleStartDate: string;
+  /**
+   * Explicitly marks when post-application SE cycle reset is active.
+   * Original Marcuzzo (2009) models cumulative daily SE; resetting cycle SE after an executed
+   * bactericide application is an experimental cycle-tracking convention, while seasonAccumulatedSE
+   * NEVER resets during the season.
+   */
+  isExperimentalCycleReset?: boolean;
+  executedApplicationDatesUsed?: string[];
   historicalCycleSE: number;
   forecastAddedSE: number;
   projectedCycleSE: number;
@@ -667,6 +675,8 @@ export type ProtectionInfectionRiskLevel = 'high' | 'moderate' | 'low' | 'unknow
 
 export interface FungicideApplicationEntry {
   id: string;
+  /** Optional field identifier for strict multi-field isolation (legacy entries without fieldId are migrated safely). */
+  fieldId?: string;
   applicationDate: string; // 'YYYY-MM-DD' in field local timezone
   applicationTime?: string | null; // Optional 'HH:mm' in field local timezone
   productName: string;
@@ -838,7 +848,22 @@ export interface FungicideProtectionSummary {
   byDisease: Partial<Record<ExtendedDiseaseKey, DiseaseProtectionEvaluation>>;
 }
 
+/**
+ * Verified tank-mix compatibility record supplied explicitly by an external catalog or agronomist.
+ * The planner NEVER fabricates compatibility records when missing.
+ */
+export interface TankMixCompatibilityRule {
+  productA: string;
+  productB: string;
+  compatible: boolean;
+  verifiedSource: string;
+  cropRegistered?: boolean;
+  countryRegistered?: string;
+  notes?: string;
+}
+
 export interface PredictionInput {
+  fieldId?: string;
   lat: number;
   lon: number;
   plantingDate: string;
@@ -854,6 +879,16 @@ export interface PredictionInput {
   heuristicThresholds?: Partial<HeuristicThresholdsConfig>;
   fungicideJournal?: FungicideApplicationEntry[];
   fungicideProtectionConfig?: Partial<FungicideProtectionConfig>;
+  /**
+   * Optional explicitly verified tank-mix compatibility rules.
+   * When absent or unverified for a product pair, treatments are NEVER silently auto-merged.
+   */
+  verifiedTankMixRules?: TankMixCompatibilityRule[];
+  /**
+   * Optional comparative/experimental mode to inspect legacy heuristic outputs alongside
+   * the unified scientific models. NEVER drives the primary calendar or recommendations.
+   */
+  useLegacyComparativeMode?: boolean;
 }
 
 export interface WeatherWarning {
@@ -1030,6 +1065,50 @@ export interface SprayTreatment {
   };
 }
 
+export type TreatmentUrgencyLevel = 'urgent' | 'standard' | 'advisory';
+
+export type TreatmentMergeStatus =
+  | 'standalone'
+  | 'merged_verified'
+  | 'potential_merge_requires_confirmation'
+  | 'kept_separate_urgent_or_window'
+  | 'kept_separate_incompatible';
+
+export interface PotentialMergeAdvisory {
+  candidateDate: string;
+  targetDiseases: ExtendedDiseaseKey[];
+  candidateProducts: string[];
+  dayDifference: number;
+  compatibilityStatus: 'verified_compatible' | 'unverified_requires_confirmation' | 'incompatible';
+  requiresAgronomistConfirmation: boolean;
+  canAutoMerge: boolean;
+  reasonCodes: string[];
+  /** Exact user-facing notice when agronomist confirmation is needed */
+  confirmationNotice?: string;
+}
+
+export interface UnifiedDiseaseRiskSummary {
+  disease: ExtendedDiseaseKey;
+  sourceModel:
+    | 'blitecast'
+    | 'tomcast'
+    | 'marcuzzo_2009'
+    | 'bacterial_speck_48h'
+    | 'botrytis_48h'
+    | 'leaf_mold_48h'
+    | 'powdery_mildew_48h';
+  scientificTier: ScientificModelTier;
+  /** Independent meteorological infection risk (NEVER lowered by fungicide sprays) */
+  infectionRiskLevel: ProtectionInfectionRiskLevel;
+  hasInsufficientData: boolean;
+  insufficientDataDaysCount: number;
+  riskDays: RiskDay[];
+  recommendedActionDates: string[];
+  urgency: TreatmentUrgencyLevel;
+  suppressedByActiveProtection: boolean;
+  suppressionReasonCode?: string;
+}
+
 export interface IntegratedTreatment {
   Номер: number;
   Дата: string;
@@ -1042,6 +1121,13 @@ export interface IntegratedTreatment {
     hasInsufficientData?: boolean;
   };
   Хвороби: string;
+  urgency?: TreatmentUrgencyLevel;
+  sourceModels?: string[];
+  suitableWindowAvailable?: boolean;
+  mergeStatus?: TreatmentMergeStatus;
+  requiresAgronomistConfirmation?: boolean;
+  potentialMergeAdvisory?: PotentialMergeAdvisory | null;
+  advisoryReasonCodes?: string[];
 }
 
 export interface DiseaseSummary {
@@ -1055,6 +1141,12 @@ export interface RiskDay {
   favorableHours: number;
 }
 
+export interface LegacyComparativeSnapshot {
+  lateBlight: SprayTreatment[];
+  diseaseRiskDays: Record<string, number>;
+  isExperimentalComparativeOnly: true;
+}
+
 export interface PredictionResult {
   inputs: PredictionInput;
   lateBlight: SprayTreatment[];
@@ -1063,6 +1155,12 @@ export interface PredictionResult {
     entries: SprayTreatment[];
   }[];
   integratedSystem: IntegratedTreatment[];
+  /** Single source of truth for disease risk assessments across UI, calendar, and recommendations */
+  unifiedDiseaseRisks?: Partial<Record<ExtendedDiseaseKey, UnifiedDiseaseRiskSummary>>;
+  /** Explicit potential merge advisories requiring agronomist confirmation (never silently merged) */
+  potentialMergeAdvisories?: PotentialMergeAdvisory[];
+  /** Optional legacy heuristic comparison ONLY populated when inputs.useLegacyComparativeMode === true */
+  legacyComparative?: LegacyComparativeSnapshot | null;
   diagnostics: DailyData[];
   contextDiagnostics?: DailyData[];
   rainDaily: RainData[];
@@ -1085,7 +1183,11 @@ export interface PredictionResult {
 
 export type CultivationTypeOption = 'open_field' | 'protected_greenhouse' | 'high_tunnel';
 
-export type HistoricalAnalysisMode = 'retrospective_historical' | 'point_in_time_forecast';
+export type HistoricalAnalysisMode =
+  | 'retrospective_historical'
+  | 'as_of_simulation'
+  | 'point_in_time_forecast'
+  | 'historical_forecast_verification';
 
 export type DatasetSplitRole = 'unassigned' | 'calibration' | 'validation';
 
@@ -1160,8 +1262,12 @@ export interface HistoricalSeasonConfig {
   cultivationType: CultivationTypeOption;
   selectedDiseases: ExtendedDiseaseKey[];
   analysisMode: HistoricalAnalysisMode;
-  /** Required for 'point_in_time_forecast'; strictly forbids using weather after this date */
+  /** Required for 'as_of_simulation' / 'point_in_time_forecast'; strictly forbids using weather after this date */
   forecastAsOfDate?: string;
+  /** Optional 'HH:mm' cutoff in field local timezone for sub-day cutoff precision */
+  forecastAsOfTime?: string;
+  /** Indicates whether genuine archived historical weather forecasts generated on past dates are supplied */
+  hasHistoricalForecastArchive?: boolean;
   datasetSplitRole: DatasetSplitRole;
   leafWetnessConfig?: LeafWetnessConfig;
   tomcastConfig?: Partial<TomcastConfig>;
@@ -1290,8 +1396,17 @@ export interface HistoricalSeasonAnalysisResult {
   displayStartDate: string;
   displayEndDate: string;
   analysisMode: HistoricalAnalysisMode;
+  /** Canonical normalized validation mode clearly distinguishing the 3 verification paradigms */
+  canonicalValidationMode?:
+    | 'retrospective_historical'
+    | 'as_of_simulation'
+    | 'historical_forecast_verification';
   forecastAsOfDate: string | null;
+  forecastAsOfTime?: string | null;
   futureDataExcludedAfterDate: string | null;
+  /** True when user requested historical forecast verification without an actual forecast archive */
+  historicalForecastArchiveUnavailable?: boolean;
+  historicalForecastNoticeCode?: string | null;
   fieldTimeZone: string;
   weatherSourceSummary: string;
   weatherMeta: WeatherMetadata;
@@ -1370,4 +1485,52 @@ export interface ObservationCsvImportResult {
   imported: FieldObservation[];
   errors: { row: number; message: string }[];
   totalRows: number;
+}
+
+// ============================================================================
+// Simplified Standard / Expert UI & Saved Field Profiles
+// ============================================================================
+
+export type UiMode = 'standard' | 'expert';
+
+export type StandardTreatmentAnswer = 'none' | 'treated' | 'unknown';
+
+export interface StandardQuickTreatment {
+  date: string; // 'YYYY-MM-DD'
+  productName: string;
+  targetDiseases?: ExtendedDiseaseKey[];
+}
+
+export interface SavedFieldForecastSummary {
+  updatedAtIso: string;
+  overallRiskLevel: ProtectionInfectionRiskLevel;
+  highRiskCount: number;
+  moderateRiskCount: number;
+  unknownRiskCount: number;
+  treatmentsRecommendedCount: number;
+  nextSprayDate: string | null;
+  periodStart: string;
+  periodEnd: string;
+  timezone?: string;
+}
+
+export interface SavedFieldProfile {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  plantingDate?: string; // Seedling transplanting date 'YYYY-MM-DD'
+  cultivationType: 'open_field' | 'greenhouse';
+  cropStage?: CropGrowthStage;
+  overheadIrrigation?: boolean;
+  damagedTissuesPresent?: boolean;
+  hybrid?: string;
+  forecastDays: 5 | 7 | 10 | 14;
+  selectedDiseases: ExtendedDiseaseKey[];
+  customDiseasesSelected?: boolean;
+  treatmentAnswer?: StandardTreatmentAnswer;
+  lastQuickTreatment?: StandardQuickTreatment;
+  lastForecastSummary?: SavedFieldForecastSummary;
+  createdAtIso: string;
+  updatedAtIso: string;
 }

@@ -180,6 +180,7 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
   const [forecastAsOfDate, setForecastAsOfDate] = useState<string>(
     () => savedSeason?.forecastAsOfDate || `${defaultPastYear}-07-15`
   );
+  const [forecastAsOfTime, setForecastAsOfTime] = useState<string>('');
   const [datasetSplitRole, setDatasetSplitRole] = useState<DatasetSplitRole>(
     () => savedSeason?.datasetSplitRole ?? 'validation'
   );
@@ -292,7 +293,18 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
       cultivationType,
       selectedDiseases,
       analysisMode,
-      forecastAsOfDate: analysisMode === 'point_in_time_forecast' ? forecastAsOfDate : undefined,
+      forecastAsOfDate:
+        analysisMode === 'as_of_simulation' ||
+        analysisMode === 'point_in_time_forecast' ||
+        analysisMode === 'historical_forecast_verification'
+          ? forecastAsOfDate
+          : undefined,
+      forecastAsOfTime:
+        (analysisMode === 'as_of_simulation' || analysisMode === 'point_in_time_forecast') &&
+        forecastAsOfTime
+          ? forecastAsOfTime
+          : undefined,
+      hasHistoricalForecastArchive: false,
       datasetSplitRole,
       leafWetnessConfig: loadLwdConfigSafe(),
     }),
@@ -308,6 +320,7 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
       selectedDiseases,
       analysisMode,
       forecastAsOfDate,
+      forecastAsOfTime,
       datasetSplitRole,
     ]
   );
@@ -333,8 +346,12 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
     setLoadError(null);
     try {
       const contextStart = resolveHistoricalSeasonContextStartDate(seasonConfig, fungicideJournal);
+      const isCutoffMode =
+        analysisMode === 'as_of_simulation' ||
+        analysisMode === 'point_in_time_forecast' ||
+        analysisMode === 'historical_forecast_verification';
       const effectiveFetchEnd =
-        analysisMode === 'point_in_time_forecast' && forecastAsOfDate < endDate
+        isCutoffMode && forecastAsOfDate < endDate
           ? forecastAsOfDate
           : endDate;
 
@@ -651,7 +668,10 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white"
                 >
                   <option value="retrospective_historical">{t('valModeRetrospective')}</option>
-                  <option value="point_in_time_forecast">{t('valModePointInTime')}</option>
+                  <option value="as_of_simulation">{t('valModeAsOfSimulation')}</option>
+                  <option value="historical_forecast_verification">
+                    {t('valModeHistoricalForecastVerification')}
+                  </option>
                 </select>
               </div>
 
@@ -671,25 +691,48 @@ export const ValidationPage: React.FC<ValidationPageProps> = ({ onBack }) => {
               </div>
             </div>
 
-            {analysisMode === 'point_in_time_forecast' && (
-              <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 flex flex-wrap items-center gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-indigo-900 mb-1">
-                    {t('valForecastAsOfDateLabel')}
-                  </label>
-                  <input
-                    type="date"
-                    value={forecastAsOfDate}
-                    min={plantingDate}
-                    max={endDate}
-                    onChange={(e) => {
-                      setForecastAsOfDate(e.target.value);
-                      setLoadedWeather(null);
-                    }}
-                    className="rounded-md border border-indigo-300 px-2.5 py-1.5 text-sm bg-white"
-                  />
+            {(analysisMode === 'as_of_simulation' ||
+              analysisMode === 'point_in_time_forecast' ||
+              analysisMode === 'historical_forecast_verification') && (
+              <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 space-y-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                      {t('valForecastAsOfDateLabel')}
+                    </label>
+                    <input
+                      type="date"
+                      value={forecastAsOfDate}
+                      min={plantingDate}
+                      max={endDate}
+                      onChange={(e) => {
+                        setForecastAsOfDate(e.target.value);
+                        setLoadedWeather(null);
+                      }}
+                      className="rounded-md border border-indigo-300 px-2.5 py-1.5 text-sm bg-white"
+                    />
+                  </div>
+                  {(analysisMode === 'as_of_simulation' ||
+                    analysisMode === 'point_in_time_forecast') && (
+                    <div>
+                      <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                        {t('valForecastAsOfTimeLabel')}
+                      </label>
+                      <input
+                        type="time"
+                        value={forecastAsOfTime}
+                        onChange={(e) => setForecastAsOfTime(e.target.value)}
+                        className="rounded-md border border-indigo-300 px-2.5 py-1.5 text-sm bg-white"
+                      />
+                    </div>
+                  )}
+                  <p className="text-xs text-indigo-800 max-w-xl">{t('valPointInTimeNoLeakNote')}</p>
                 </div>
-                <p className="text-xs text-indigo-800 max-w-xl">{t('valPointInTimeNoLeakNote')}</p>
+                {analysisMode === 'historical_forecast_verification' && (
+                  <p className="text-xs font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                    {t('valHistoricalForecastArchiveUnavailableNotice')}
+                  </p>
+                )}
               </div>
             )}
 

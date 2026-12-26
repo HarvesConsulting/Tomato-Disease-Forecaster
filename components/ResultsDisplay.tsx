@@ -81,11 +81,18 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
   const formatProductDisplay = (rawProduct: string) =>
     rawProduct
       .split(', ')
-      .map((part) =>
-        part === '__TOMCAST_PRELIMINARY_ASSESSMENT__'
-          ? t('tomcastPreliminaryAssessmentLabel')
-          : part
-      )
+      .map((part) => {
+        if (part === '__TOMCAST_PRELIMINARY_ASSESSMENT__') {
+          return t('tomcastPreliminaryAssessmentLabel');
+        }
+        if (
+          part === '__LEAF_MOLD_PRELIMINARY_ASSESSMENT__' ||
+          part === '__POWDERY_MILDEW_PRELIMINARY_ASSESSMENT__'
+        ) {
+          return t('preliminaryDiseaseAssessmentLabel');
+        }
+        return part;
+      })
       .join(', ');
 
   const handleExportTxt = () => {
@@ -246,7 +253,19 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                     <tr key={item.Номер} className="odd:bg-white even:bg-slate-50/50 hover:bg-emerald-50/50 transition-colors">
                         <td className="px-4 py-4 whitespace-nowrap text-sm font-medium text-slate-500">{item.Номер}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">{item.Дата}</td>
-                        <td className="px-6 py-4 text-sm text-slate-700">{formatProductDisplay(item.Препарат)}</td>
+                        <td className="px-6 py-4 text-sm text-slate-700">
+                          <div>{formatProductDisplay(item.Препарат)}</div>
+                          {item.requiresAgronomistConfirmation && (
+                            <p className="mt-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                              {t('potentialMergeAgronomistConfirmation')}
+                            </p>
+                          )}
+                          {item.suitableWindowAvailable === false && (
+                            <p className="mt-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+                              {t('noSuitableSprayWindowBadge')}
+                            </p>
+                          )}
+                        </td>
                         <td className="px-6 py-4 text-sm">
                             <div className="flex flex-col gap-1">
                                 {item.Хвороби.split(', ').map(disease => (
@@ -294,6 +313,16 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
                             <div>
                                 <p className="font-medium text-slate-600">{t('tableColProducts')}:</p>
                                 <p className="text-slate-800">{formatProductDisplay(item.Препарат)}</p>
+                                {item.requiresAgronomistConfirmation && (
+                                  <p className="mt-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                                    {t('potentialMergeAgronomistConfirmation')}
+                                  </p>
+                                )}
+                                {item.suitableWindowAvailable === false && (
+                                  <p className="mt-1 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+                                    {t('noSuitableSprayWindowBadge')}
+                                  </p>
+                                )}
                             </div>
                             <div>
                                 <p className="font-medium text-slate-600">{t('tableColDiseases')}:</p>
