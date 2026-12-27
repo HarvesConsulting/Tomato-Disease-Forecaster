@@ -1,21 +1,32 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { addDays, format } from 'date-fns';
 import { InputForm } from './components/InputForm';
 import { StandardWizard } from './components/StandardWizard';
 import { SavedFieldsDashboard } from './components/SavedFieldsDashboard';
+import { SharedFieldsWorkspace } from './components/SharedFieldsWorkspace';
 import { StandardResultsView } from './components/StandardResultsView';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { LoadingSpinner } from './components/LoadingSpinner';
 import { QuickTreatmentModal } from './components/modals/QuickTreatmentModal';
 import { FungicideJournalModal } from './components/modals/FungicideJournalModal';
+import { MissingForecastDataModal } from './components/modals/MissingForecastDataModal';
+import { LocalFieldsMigrationModal } from './components/modals/LocalFieldsMigrationModal';
 import { usePredictionEngine } from './hooks/usePredictionEngine';
+import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
 import type {
+  CropGrowthStage,
+  DiseaseForecastConfigDoc,
+  DiseaseForecastModelSettings,
   ExtendedDiseaseKey,
   FungicideApplicationEntry,
   FungicideProtectionConfig,
   PredictionInput,
   PredictionResult,
   SavedFieldProfile,
+  SharedFarmProfile,
+  SharedFieldPassport,
+  SharedFieldSeason,
   SprayTreatment,
   StandardTreatmentAnswer,
   UiMode,
@@ -45,6 +56,24 @@ import {
   wizardDataFromProfile,
   type StandardWizardData,
 } from './services/savedFieldsStore';
+import {
+  autoFillForecastContextFromShared,
+  buildDiseaseForecastConfigId,
+  hasValidCoordinates,
+  isTomatoCropType,
+  loadUserScopedSharedSelection,
+  saveDiseaseForecastConfig,
+  saveUserScopedSharedSelection,
+  subscribeDiseaseForecastConfigs,
+  subscribeSharedFarms,
+  subscribeSharedFields,
+  subscribeSharedSeasons,
+  updateSharedFieldCoordinates,
+  updateSharedSeasonMissingDetails,
+} from './services/harvestSharedDbService';
+import { DEFAULT_LEAF_WETNESS_CONFIG } from './services/leafWetnessEngine';
+import { DEFAULT_TOMCAST_CONFIG, isTomcastDisease } from './services/tomcastEngine';
+import { DEFAULT_BACTERIAL_SPOT_CONFIG } from './services/bacterialSpotEngine';
 import { DEFAULT_FUNGICIDE_PROTECTION_CONFIG } from './services/fungicideProtectionEngine';
 import { filterFungicideJournalForField } from './services/integratedPlannerEngine';
 
@@ -119,11 +148,28 @@ function loadSharedProtectionConfig(): FungicideProtectionConfig {
   return { ...DEFAULT_FUNGICIDE_PROTECTION_CONFIG };
 }
 
+function stageToCropProtectionLabel(stage: CropGrowthStage): string {
+  if (stage === 'vegetative') return 'Вегетативний ріст';
+  if (stage === 'flowering') return 'Бутонізація / цвітіння';
+  return 'Плодоутворення / налив';
+}
+
 const App: React.FC = () => {
   const { t, i18n } = useTranslation();
+  const {
+    user,
+    authReady,
+    isSigningIn,
+    authErrorCode,
+    signInWithGoogle,
+    reauthenticateWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useFirebaseAuth();
 
   // Persistent UI Mode (Standard by default, Expert for agronomists)
   const [uiMode, setUiMode] = useState<UiMode>(() => loadUiMode());
+  // Local legacy saved fields (tdf_saved_field_profiles_v1) — preserved until user migrates & confirms removal
   const [savedFields, setSavedFields] = useState<SavedFieldProfile[]>(() => loadSavedFields());
   const [sharedJournal, setSharedJournal] = useState<FungicideApplicationEntry[]>(() =>
     loadSharedJournal()
@@ -132,15 +178,32 @@ const App: React.FC = () => {
     () => loadSharedProtectionConfig()
   );
 
-  // Active view: returning users with saved fields in Standard Mode land on My Fields
-  const [currentView, setCurrentView] = useState<View>(() => {
-    const initialMode = loadUiMode();
-    const initialFields = loadSavedFields();
-    if (initialMode === 'standard' && initialFields.length > 0) {
-      return 'fields';
-    }
-    return 'form';
-  });
+  // Shared Harvest Consulting Firestore state (strictly isolated per authenticated uid)
+  const [sharedFarms, setSharedFarms] = useState<SharedFarmProfile[]>([]);
+  const [sharedFields, setSharedFields] = useState<SharedFieldPassport[]>([]);
+  const [sharedSeasons, setSharedSeasons] = useState<SharedFieldSeason[]>([]);
+  const [sharedConfigs, setSharedConfigs] = useState<DiseaseForecastConfigDoc[]>([]);
+  const [isSharedLoading, setIsSharedLoading] = useState<boolean>(false);
+  const [sharedDbError, setSharedDbError] = useState<string | null>(null);
+  const [selectedFarmId, setSelectedFarmId] = useState<string>('__all__');
+  const [selectedSeasonByField, setSelectedSeasonByField] = useState<Record<string, string>>({});
+  const [activeSharedTarget, setActiveSharedTarget] = useState<{
+    fieldId: string;
+    seasonId: string;
+  } | null>(null);
+
+  // Missing Data Modal & Migration Modal state
+  const [missingDataTarget, setMissingDataTarget] = useState<{
+    field: SharedFieldPassport;
+    season: SharedFieldSeason;
+  } | null>(null);
+  const [isSavingMissingData, setIsSavingMissingData] = useState(false);
+  const [missingDataError, setMissingDataError] = useState<string | null>(null);
+  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
+
+  // Active view — open the one-time Standard forecast by coordinates by default,
+  // with "Мої поля" / Harvest Consulting shared workspace one click away
+  const [currentView, setCurrentView] = useState<View>('form');
 
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
   const [wizardInitialData, setWizardInitialData] = useState<StandardWizardData>(() =>
@@ -158,15 +221,145 @@ const App: React.FC = () => {
     (SprayTreatment & { index: number; hourlyData?: any }) | null
   >(null);
   const [isLangDropdownOpen, setLangDropdownOpen] = useState(false);
+  const [isAccountDropdownOpen, setAccountDropdownOpen] = useState(false);
   const langDropdownRef = useRef<HTMLDivElement>(null);
+  const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const previousUidRef = useRef<string | null>(null);
 
   // Modals: Quick Treatment & Full Fungicide Journal
   const [quickTreatTargetFieldId, setQuickTreatTargetFieldId] = useState<string | null>(null);
+  const [quickTreatTargetFieldName, setQuickTreatTargetFieldName] = useState<string | undefined>(
+    undefined
+  );
+  const [quickTreatTargetDiseases, setQuickTreatTargetDiseases] = useState<
+    ExtendedDiseaseKey[] | undefined
+  >(undefined);
   const [isQuickTreatOpen, setIsQuickTreatOpen] = useState(false);
   const [isJournalModalOpen, setIsJournalModalOpen] = useState(false);
   const [journalModalFieldId, setJournalModalFieldId] = useState<string | undefined>(undefined);
 
   useOnClickOutside(langDropdownRef, () => setLangDropdownOpen(false));
+  useOnClickOutside(accountDropdownRef, () => setAccountDropdownOpen(false));
+
+  // Subscribe to Harvest Consulting shared Firestore collections whenever user is authenticated.
+  // Immediately clears all in-memory user data on sign-out or account switch!
+  useEffect(() => {
+    if (!authReady) return;
+    const uid = user?.uid ?? null;
+
+    if (previousUidRef.current !== uid) {
+      // Multi-user isolation: wipe all previous user state & prediction results immediately
+      setSharedFarms([]);
+      setSharedFields([]);
+      setSharedSeasons([]);
+      setSharedConfigs([]);
+      setSharedDbError(null);
+      setSelectedFarmId('__all__');
+      setSelectedSeasonByField({});
+      setActiveSharedTarget(null);
+      setMissingDataTarget(null);
+      setIsMigrationModalOpen(false);
+      if (previousUidRef.current !== null) {
+        setResults(null);
+        setSelectedCard(null);
+      }
+      previousUidRef.current = uid;
+    }
+
+    if (!uid) {
+      setIsSharedLoading(false);
+      return;
+    }
+
+    const savedSelection = loadUserScopedSharedSelection(uid);
+    if (savedSelection?.farmId) {
+      setSelectedFarmId(savedSelection.farmId);
+    }
+
+    setIsSharedLoading(true);
+    setSharedDbError(null);
+    let loadedFarms = false;
+    let loadedFields = false;
+    let loadedSeasons = false;
+
+    const markLoaded = () => {
+      if (loadedFarms && loadedFields && loadedSeasons) {
+        setIsSharedLoading(false);
+      }
+    };
+
+    const handleSubError = (err: unknown) => {
+      setIsSharedLoading(false);
+      const msg = err instanceof Error ? err.message : String(err);
+      setSharedDbError(msg);
+    };
+
+    const unsubFarms = subscribeSharedFarms(
+      uid,
+      (farms) => {
+        setSharedFarms(farms);
+        setSelectedFarmId((prev) => {
+          if (farms.length === 0) return '__all__';
+          if (prev !== '__all__' && farms.some((f) => f.id === prev)) return prev;
+          if (farms.length === 1) return farms[0].id;
+          const defaultFarm = farms.find((f) => f.isDefault);
+          return defaultFarm ? defaultFarm.id : farms[0].id;
+        });
+        loadedFarms = true;
+        markLoaded();
+      },
+      handleSubError
+    );
+
+    const unsubFields = subscribeSharedFields(
+      uid,
+      (fields) => {
+        setSharedFields(fields);
+        loadedFields = true;
+        markLoaded();
+      },
+      handleSubError
+    );
+
+    const unsubSeasons = subscribeSharedSeasons(
+      uid,
+      (seasons) => {
+        setSharedSeasons(seasons);
+        loadedSeasons = true;
+        markLoaded();
+      },
+      handleSubError
+    );
+
+    const unsubConfigs = subscribeDiseaseForecastConfigs(
+      uid,
+      (configs) => {
+        setSharedConfigs(configs);
+      },
+      (err) => {
+        // Do not block viewing farms/fields/seasons if configs collection hasn't been initialized yet
+        console.warn('Disease forecast configs listener warning:', err);
+      }
+    );
+
+    return () => {
+      unsubFarms();
+      unsubFields();
+      unsubSeasons();
+      unsubConfigs();
+    };
+  }, [authReady, user?.uid]);
+
+  // Persist user-scoped farm selection
+  useEffect(() => {
+    if (!user?.uid) return;
+    saveUserScopedSharedSelection({
+      uid: user.uid,
+      farmId: selectedFarmId,
+      fieldId: activeSharedTarget?.fieldId ?? null,
+      seasonId: activeSharedTarget?.seasonId ?? null,
+    });
+  }, [user?.uid, selectedFarmId, activeSharedTarget]);
 
   // Persist shared journal & protection config
   useEffect(() => {
@@ -190,33 +383,113 @@ const App: React.FC = () => {
     [savedFields, activeFieldId]
   );
 
-  const quickTreatField = useMemo(
-    () => savedFields.find((f) => f.id === quickTreatTargetFieldId) ?? activeFieldProfile,
-    [savedFields, quickTreatTargetFieldId, activeFieldProfile]
+  const activeSharedField = useMemo(
+    () =>
+      activeSharedTarget
+        ? sharedFields.find((f) => f.id === activeSharedTarget.fieldId) ?? null
+        : null,
+    [sharedFields, activeSharedTarget]
   );
 
-  const journalModalField = useMemo(
-    () => savedFields.find((f) => f.id === journalModalFieldId) ?? null,
-    [savedFields, journalModalFieldId]
+  const activeSharedSeason = useMemo(
+    () =>
+      activeSharedTarget
+        ? sharedSeasons.find((s) => s.seasonId === activeSharedTarget.seasonId) ?? null
+        : null,
+    [sharedSeasons, activeSharedTarget]
   );
+
+  const activeSharedConfig = useMemo(() => {
+    if (!activeSharedTarget) return null;
+    const id = buildDiseaseForecastConfigId(
+      activeSharedTarget.fieldId,
+      activeSharedTarget.seasonId
+    );
+    return sharedConfigs.find((c) => c.configId === id) ?? null;
+  }, [sharedConfigs, activeSharedTarget]);
+
+  const activeSharedAutoFill = useMemo(() => {
+    if (!activeSharedField || !activeSharedSeason) return null;
+    return autoFillForecastContextFromShared(
+      activeSharedField,
+      activeSharedSeason,
+      activeSharedConfig
+    );
+  }, [activeSharedField, activeSharedSeason, activeSharedConfig]);
+
+  const activeSharedLabel = useMemo(() => {
+    if (!activeSharedField || !activeSharedSeason) return undefined;
+    return t('sharedContextBanner', {
+      field: activeSharedField.fieldName,
+      year: activeSharedSeason.year,
+      crop: activeSharedSeason.cropType,
+    });
+  }, [activeSharedField, activeSharedSeason, t]);
+
+  const journalModalField = useMemo(() => {
+    if (!journalModalFieldId) return null;
+    const sf = sharedFields.find((f) => f.id === journalModalFieldId);
+    if (sf) return { name: sf.fieldName, selectedDiseases: undefined as ExtendedDiseaseKey[] | undefined };
+    const lf = savedFields.find((f) => f.id === journalModalFieldId);
+    if (lf) return { name: lf.name, selectedDiseases: lf.selectedDiseases };
+    return null;
+  }, [sharedFields, savedFields, journalModalFieldId]);
 
   const handleUiModeChange = useCallback(
     (nextMode: UiMode) => {
       setUiMode(nextMode);
       saveUiMode(nextMode);
       if (nextMode === 'standard' && currentView === 'validation') {
-        setCurrentView(savedFields.length > 0 ? 'fields' : 'form');
-      } else if (nextMode === 'expert' && currentView === 'fields') {
         setCurrentView('form');
       }
     },
-    [currentView, savedFields.length]
+    [currentView]
   );
 
   const persistFieldSummary = useCallback(
-    (fieldId: string | undefined, predictionData: PredictionResult) => {
-      if (!fieldId) return;
+    (
+      fieldId: string | undefined,
+      predictionData: PredictionResult,
+      sharedOverride?: {
+        fieldId: string;
+        seasonId: string;
+        forecastDays?: 5 | 7 | 10 | 14;
+        customDiseasesSelected?: boolean;
+        modelSettings?: DiseaseForecastModelSettings;
+        riskFactors?: {
+          damagedTissuesPresent?: boolean;
+          overheadIrrigationOverride?: boolean | null;
+          treatmentAnswer?: StandardTreatmentAnswer;
+        };
+      }
+    ) => {
       const summary = summarizePredictionForField(predictionData);
+
+      // Update shared Firestore disease_forecast_configs if running on a shared field + season
+      const targetShared = sharedOverride ?? (activeSharedTarget ? { ...activeSharedTarget } : null);
+      if (user?.uid && targetShared) {
+        const configId = buildDiseaseForecastConfigId(targetShared.fieldId, targetShared.seasonId);
+        const existingConfig = sharedConfigs.find((c) => c.configId === configId) ?? null;
+        void saveDiseaseForecastConfig(
+          user.uid,
+          {
+            fieldId: targetShared.fieldId,
+            seasonId: targetShared.seasonId,
+            selectedDiseases: predictionData.inputs.selectedDiseases as ExtendedDiseaseKey[],
+            customDiseasesSelected:
+              targetShared.customDiseasesSelected ?? existingConfig?.customDiseasesSelected ?? false,
+            forecastDays: targetShared.forecastDays ?? existingConfig?.forecastDays ?? 7,
+            modelSettings: targetShared.modelSettings ?? existingConfig?.modelSettings,
+            riskFactors: targetShared.riskFactors ?? existingConfig?.riskFactors,
+            lastForecastSummary: summary,
+          },
+          existingConfig
+        ).catch((err) => {
+          console.warn('Could not persist shared disease_forecast_configs summary:', err);
+        });
+      }
+
+      if (!fieldId) return;
       setSavedFields((prev) => {
         const exists = prev.some((f) => f.id === fieldId);
         if (!exists) return prev;
@@ -229,37 +502,306 @@ const App: React.FC = () => {
         return next;
       });
     },
-    []
+    [user?.uid, activeSharedTarget, sharedConfigs]
   );
 
   // Core prediction runner shared identically by Standard & Expert modes
   const handleGenerate = useCallback(
-    async (inputs: PredictionInput) => {
+    async (
+      inputs: PredictionInput,
+      meta?: {
+        forecastDays?: 5 | 7 | 10 | 14;
+        modelSettings?: DiseaseForecastModelSettings;
+        sharedOverride?: {
+          fieldId: string;
+          seasonId: string;
+          forecastDays?: 5 | 7 | 10 | 14;
+          customDiseasesSelected?: boolean;
+          modelSettings?: DiseaseForecastModelSettings;
+          riskFactors?: {
+            damagedTissuesPresent?: boolean;
+            overheadIrrigationOverride?: boolean | null;
+            treatmentAnswer?: StandardTreatmentAnswer;
+          };
+        };
+      }
+    ) => {
       setResults(null);
       const predictionData = await generatePredictions(inputs);
       if (predictionData) {
         setResults(predictionData);
-        persistFieldSummary(inputs.fieldId, predictionData);
+        const sharedInfo =
+          meta?.sharedOverride ??
+          (activeSharedTarget
+            ? {
+                fieldId: activeSharedTarget.fieldId,
+                seasonId: activeSharedTarget.seasonId,
+                forecastDays: meta?.forecastDays,
+                modelSettings: meta?.modelSettings,
+                riskFactors: {
+                  damagedTissuesPresent: Boolean(inputs.cultivationContext?.damagedTissuesPresent),
+                  overheadIrrigationOverride:
+                    typeof inputs.cultivationContext?.overheadIrrigation === 'boolean'
+                      ? inputs.cultivationContext.overheadIrrigation
+                      : null,
+                },
+              }
+            : undefined);
+        persistFieldSummary(inputs.fieldId, predictionData, sharedInfo);
         setCurrentView('results');
       }
     },
-    [generatePredictions, persistFieldSummary]
+    [generatePredictions, persistFieldSummary, activeSharedTarget]
   );
 
-  // Standard 4-step wizard submit
+  // Build PredictionInput for a shared Harvest Consulting field + tomato season
+  const runForecastForSharedFieldSeason = useCallback(
+    async (
+      field: SharedFieldPassport,
+      season: SharedFieldSeason,
+      overrides?: {
+        lat?: number;
+        lon?: number;
+        plantingDate?: string;
+        cropStage?: CropGrowthStage;
+        journalOverride?: FungicideApplicationEntry[];
+      }
+    ) => {
+      if (!isTomatoCropType(season.cropType)) return;
+      const configId = buildDiseaseForecastConfigId(field.id, season.seasonId);
+      const existingConfig = sharedConfigs.find((c) => c.configId === configId) ?? null;
+      const autoFill = autoFillForecastContextFromShared(field, season, existingConfig);
+
+      const lat = overrides?.lat ?? autoFill.lat;
+      const lon = overrides?.lon ?? autoFill.lon;
+      if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+        setMissingDataError(null);
+        setMissingDataTarget({ field, season });
+        return;
+      }
+
+      const todayDate = new Date();
+      const startStr = format(todayDate, 'yyyy-MM-dd');
+      const endStr = format(addDays(todayDate, autoFill.forecastDays), 'yyyy-MM-dd');
+      const cropStart = overrides?.plantingDate ?? autoFill.plantingDate ?? undefined;
+      const effectiveStage: CropGrowthStage = overrides?.cropStage ?? autoFill.mappedCropStage ?? 'vegetative';
+      const effectiveOverhead =
+        typeof autoFill.riskFactors?.overheadIrrigationOverride === 'boolean'
+          ? autoFill.riskFactors.overheadIrrigationOverride
+          : Boolean(autoFill.inferredOverheadIrrigation);
+      const selectedDiseases = autoFill.selectedDiseases;
+      const hasTomcast = selectedDiseases.some(isTomcastDisease);
+      const hasLateBlight = selectedDiseases.includes('Phytophthora infestans');
+      const hasBacterialSpot = selectedDiseases.includes('Xanthomonas campestris');
+      const ms = autoFill.modelSettings;
+
+      const scopedJournal = filterFungicideJournalForField(
+        overrides?.journalOverride ?? sharedJournal,
+        field.id
+      );
+
+      setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
+      setActiveFieldId(null);
+      setLastTreatmentAnswer(autoFill.riskFactors?.treatmentAnswer ?? 'none');
+
+      const predictionInput: PredictionInput = {
+        fieldId: field.id,
+        lat,
+        lon,
+        plantingDate: startStr,
+        harvestDate: endStr,
+        selectedDiseases,
+        mode: 'forecast',
+        leafWetnessConfig: {
+          ...DEFAULT_LEAF_WETNESS_CONFIG,
+          ...(ms?.leafWetnessMethod ? { method: ms.leafWetnessMethod } : {}),
+          ...(typeof ms?.rhThreshold === 'number' ? { rhThreshold: ms.rhThreshold } : {}),
+          ...(typeof ms?.dpdWetThreshold === 'number' ? { dpdWetThreshold: ms.dpdWetThreshold } : {}),
+          ...(typeof ms?.dpdDryThreshold === 'number' ? { dpdDryThreshold: ms.dpdDryThreshold } : {}),
+        },
+        tomcastConfig: hasTomcast
+          ? {
+              ...DEFAULT_TOMCAST_CONFIG,
+              ...(ms?.tomcastStrategy ? { strategy: ms.tomcastStrategy } : {}),
+              ...(typeof ms?.tomcastFirstThreshold === 'number'
+                ? { firstApplicationThreshold: ms.tomcastFirstThreshold }
+                : {}),
+              ...(typeof ms?.tomcastSubsequentThreshold === 'number'
+                ? { subsequentApplicationThreshold: ms.tomcastSubsequentThreshold }
+                : {}),
+              ...(ms?.tomcastDayBoundary ? { dayBoundary: ms.tomcastDayBoundary } : {}),
+              cropPlantingDate: cropStart,
+            }
+          : undefined,
+        blitecastConfig: hasLateBlight
+          ? {
+              vegetationStartDate: cropStart,
+              confirmedLateBlightNearby: Boolean(ms?.confirmedLateBlightNearby),
+            }
+          : undefined,
+        cultivationContext: {
+          cultivationType: field.cultivationType,
+          cropStage: effectiveStage,
+          overheadIrrigation: effectiveOverhead,
+          damagedTissuesPresent: Boolean(autoFill.riskFactors?.damagedTissuesPresent),
+        },
+        bacterialSpotConfig: hasBacterialSpot
+          ? {
+              ...DEFAULT_BACTERIAL_SPOT_CONFIG,
+              ...(ms?.bacterialSpotThreshold ? { threshold: ms.bacterialSpotThreshold } : {}),
+              vegetationStartDate: cropStart,
+            }
+          : undefined,
+        fungicideJournal: scopedJournal,
+        fungicideProtectionConfig: {
+          ...DEFAULT_FUNGICIDE_PROTECTION_CONFIG,
+          evaluationMode: 'basic',
+        },
+        useLegacyComparativeMode: false,
+      };
+
+      await handleGenerate(predictionInput, {
+        sharedOverride: {
+          fieldId: field.id,
+          seasonId: season.seasonId,
+          forecastDays: autoFill.forecastDays,
+          customDiseasesSelected: autoFill.customDiseasesSelected,
+          modelSettings: autoFill.modelSettings,
+          riskFactors: autoFill.riskFactors,
+        },
+      });
+    },
+    [sharedConfigs, sharedJournal, handleGenerate]
+  );
+
+  const handleConfirmMissingForecastData = async (payload: {
+    lat: number;
+    lon: number;
+    saveCoordsToPassport: boolean;
+    plantingDate?: string;
+    cropStage?: CropGrowthStage;
+    saveSeasonDetails: boolean;
+  }) => {
+    if (!missingDataTarget) return;
+    const { field, season } = missingDataTarget;
+    setIsSavingMissingData(true);
+    setMissingDataError(null);
+
+    try {
+      if (payload.saveCoordsToPassport) {
+        await updateSharedFieldCoordinates(field.id, payload.lat, payload.lon);
+      }
+      if (payload.saveSeasonDetails && (payload.plantingDate || payload.cropStage)) {
+        await updateSharedSeasonMissingDetails(season.seasonId, {
+          plantingDate: payload.plantingDate,
+          cropStage: payload.cropStage ? stageToCropProtectionLabel(payload.cropStage) : undefined,
+        });
+      }
+      setMissingDataTarget(null);
+      await runForecastForSharedFieldSeason(field, season, {
+        lat: payload.lat,
+        lon: payload.lon,
+        plantingDate: payload.plantingDate,
+        cropStage: payload.cropStage,
+      });
+    } catch (err) {
+      setMissingDataError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSavingMissingData(false);
+    }
+  };
+
+  const handleConfigureSharedField = (field: SharedFieldPassport, season: SharedFieldSeason) => {
+    const configId = buildDiseaseForecastConfigId(field.id, season.seasonId);
+    const existingConfig = sharedConfigs.find((c) => c.configId === configId) ?? null;
+    const autoFill = autoFillForecastContextFromShared(field, season, existingConfig);
+
+    setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
+    setActiveFieldId(null);
+
+    setWizardInitialData({
+      fieldId: field.id,
+      seasonId: season.seasonId,
+      fieldName: field.fieldName,
+      lat: autoFill.lat,
+      lon: autoFill.lon,
+      cultivationType: autoFill.cultivationType,
+      cropPlantingDate: autoFill.plantingDate ?? '',
+      cropStage: autoFill.mappedCropStage ?? 'vegetative',
+      overheadIrrigation:
+        typeof autoFill.riskFactors?.overheadIrrigationOverride === 'boolean'
+          ? autoFill.riskFactors.overheadIrrigationOverride
+          : Boolean(autoFill.inferredOverheadIrrigation),
+      damagedTissuesPresent: Boolean(autoFill.riskFactors?.damagedTissuesPresent),
+      hybrid: autoFill.hybridName ?? '',
+      treatmentAnswer: autoFill.riskFactors?.treatmentAnswer ?? 'none',
+      quickTreatment: { date: '', productName: '', targetDiseases: [] },
+      forecastDays: autoFill.forecastDays,
+      selectedDiseases: autoFill.selectedDiseases,
+      customDiseasesSelected: autoFill.customDiseasesSelected,
+    });
+    setCurrentView('form');
+  };
+
+  // Standard 4-step wizard submit (supports shared Harvest Consulting config save, local profile save, and one-time forecast)
   const handleStandardWizardSubmit = useCallback(
     async (wizardData: StandardWizardData, shouldSaveProfile: boolean) => {
       let targetFieldId = wizardData.fieldId;
-      let nextFields = savedFields;
 
-      if (shouldSaveProfile) {
+      if (user?.uid && activeSharedTarget && activeSharedField && activeSharedSeason) {
+        // Save missing coordinates to shared passport if passport lacked them
+        if (
+          !hasValidCoordinates(activeSharedField) &&
+          typeof wizardData.lat === 'number' &&
+          typeof wizardData.lon === 'number'
+        ) {
+          void updateSharedFieldCoordinates(
+            activeSharedField.id,
+            wizardData.lat,
+            wizardData.lon
+          ).catch((err) => console.warn('Failed to update shared coordinates:', err));
+        }
+
+        const dataWithId: StandardWizardData = {
+          ...wizardData,
+          fieldId: activeSharedField.id,
+          seasonId: activeSharedSeason.seasonId,
+        };
+        setLastTreatmentAnswer(wizardData.treatmentAnswer);
+
+        const { predictionInput, createdQuickEntry } = buildStandardPredictionInput({
+          data: dataWithId,
+          journal: sharedJournal,
+        });
+
+        if (createdQuickEntry) {
+          setSharedJournal((prev) => [...prev, createdQuickEntry]);
+        }
+
+        await handleGenerate(predictionInput, {
+          sharedOverride: {
+            fieldId: activeSharedField.id,
+            seasonId: activeSharedSeason.seasonId,
+            forecastDays: wizardData.forecastDays,
+            customDiseasesSelected: wizardData.customDiseasesSelected,
+            riskFactors: {
+              damagedTissuesPresent: wizardData.damagedTissuesPresent,
+              overheadIrrigationOverride: wizardData.overheadIrrigation,
+              treatmentAnswer: wizardData.treatmentAnswer,
+            },
+          },
+        });
+        return;
+      }
+
+      if (shouldSaveProfile && !user) {
         const existing = targetFieldId
           ? savedFields.find((f) => f.id === targetFieldId) ?? null
           : null;
         const fallbackName = t('savedFieldDefaultName', { num: savedFields.length + 1 });
         const profile = profileFromWizardData(wizardData, existing, fallbackName);
         targetFieldId = profile.id;
-        nextFields = upsertSavedField(savedFields, profile);
+        const nextFields = upsertSavedField(savedFields, profile);
         setSavedFields(nextFields);
         saveSavedFields(nextFields);
       }
@@ -279,12 +821,42 @@ const App: React.FC = () => {
 
       await handleGenerate(predictionInput);
     },
-    [savedFields, sharedJournal, handleGenerate, t]
+    [
+      user,
+      activeSharedTarget,
+      activeSharedField,
+      activeSharedSeason,
+      savedFields,
+      sharedJournal,
+      handleGenerate,
+      t,
+    ]
   );
 
-  // One-click Refresh Forecast on a Saved Field card (or from results)
+  // Allow saving a local field profile without coordinates (before running a forecast)
+  const handleSaveLocalFieldWithoutForecast = (wizardData: StandardWizardData) => {
+    const existing = wizardData.fieldId
+      ? savedFields.find((f) => f.id === wizardData.fieldId) ?? null
+      : null;
+    const fallbackName = t('savedFieldDefaultName', { num: savedFields.length + 1 });
+    const profile = profileFromWizardData(wizardData, existing, fallbackName);
+    const nextFields = upsertSavedField(savedFields, profile);
+    setSavedFields(nextFields);
+    saveSavedFields(nextFields);
+    setActiveFieldId(profile.id);
+    setCurrentView('fields');
+  };
+
+  // One-click Refresh Forecast on a Local Saved Field card
   const handleRefreshFieldProfile = useCallback(
     async (profile: SavedFieldProfile, journalOverride?: FungicideApplicationEntry[]) => {
+      if (typeof profile.lat !== 'number' || typeof profile.lon !== 'number') {
+        setActiveFieldId(profile.id);
+        setWizardInitialData(wizardDataFromProfile(profile));
+        setCurrentView('form');
+        return;
+      }
+      setActiveSharedTarget(null);
       setActiveFieldId(profile.id);
       setLastTreatmentAnswer(profile.treatmentAnswer ?? 'none');
       const data = wizardDataFromProfile(profile);
@@ -297,7 +869,8 @@ const App: React.FC = () => {
     [sharedJournal, handleGenerate]
   );
 
-  const handleAddNewField = () => {
+  const handleStartOneTimeForecast = () => {
+    setActiveSharedTarget(null);
     setActiveFieldId(null);
     setWizardInitialData(
       createDefaultWizardData(
@@ -309,6 +882,7 @@ const App: React.FC = () => {
   };
 
   const handleEditFieldSettings = (profile: SavedFieldProfile) => {
+    setActiveSharedTarget(null);
     setActiveFieldId(profile.id);
     setWizardInitialData(wizardDataFromProfile(profile));
     setCurrentView('form');
@@ -325,8 +899,31 @@ const App: React.FC = () => {
     }
   };
 
-  const handleOpenQuickTreatment = (profile?: SavedFieldProfile | null) => {
-    setQuickTreatTargetFieldId(profile?.id ?? activeFieldId ?? null);
+  const handleOpenQuickTreatmentLocal = (profile?: SavedFieldProfile | null) => {
+    const target = profile ?? activeFieldProfile;
+    setQuickTreatTargetFieldId(target?.id ?? activeSharedField?.id ?? activeFieldId ?? null);
+    setQuickTreatTargetFieldName(target?.name ?? activeSharedField?.fieldName);
+    setQuickTreatTargetDiseases(
+      target?.selectedDiseases ?? activeSharedAutoFill?.selectedDiseases
+    );
+    setIsQuickTreatOpen(true);
+  };
+
+  const handleOpenQuickTreatmentShared = (
+    field: SharedFieldPassport,
+    season?: SharedFieldSeason
+  ) => {
+    const config = season
+      ? sharedConfigs.find(
+          (c) => c.configId === buildDiseaseForecastConfigId(field.id, season.seasonId)
+        )
+      : null;
+    if (season) {
+      setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
+    }
+    setQuickTreatTargetFieldId(field.id);
+    setQuickTreatTargetFieldName(field.fieldName);
+    setQuickTreatTargetDiseases(config?.selectedDiseases);
     setIsQuickTreatOpen(true);
   };
 
@@ -334,7 +931,7 @@ const App: React.FC = () => {
     payload: { date: string; productName: string; targetDiseases: ExtendedDiseaseKey[] },
     shouldRefresh: boolean
   ) => {
-    const targetId = quickTreatField?.id ?? activeFieldId ?? undefined;
+    const targetId = quickTreatTargetFieldId ?? activeSharedField?.id ?? activeFieldId ?? undefined;
     const entry = createQuickTreatmentJournalEntry({
       fieldId: targetId,
       applicationDate: payload.date,
@@ -345,7 +942,7 @@ const App: React.FC = () => {
     setSharedJournal(nextJournal);
     setLastTreatmentAnswer('treated');
 
-    if (targetId) {
+    if (targetId && savedFields.some((f) => f.id === targetId)) {
       setSavedFields((prev) => {
         const next = prev.map((f) =>
           f.id === targetId
@@ -369,26 +966,35 @@ const App: React.FC = () => {
     setIsQuickTreatOpen(false);
 
     if (shouldRefresh) {
-      const profileToRefresh = quickTreatField ?? activeFieldProfile;
-      if (profileToRefresh) {
-        await handleRefreshFieldProfile(profileToRefresh, nextJournal);
-      } else if (results) {
-        await handleGenerate({
-          ...results.inputs,
-          fungicideJournal: filterFungicideJournalForField(nextJournal, results.inputs.fieldId),
+      if (activeSharedField && activeSharedSeason && targetId === activeSharedField.id) {
+        await runForecastForSharedFieldSeason(activeSharedField, activeSharedSeason, {
+          journalOverride: nextJournal,
         });
+      } else {
+        const localProfile =
+          savedFields.find((f) => f.id === targetId) ?? activeFieldProfile;
+        if (localProfile) {
+          await handleRefreshFieldProfile(localProfile, nextJournal);
+        } else if (results) {
+          await handleGenerate({
+            ...results.inputs,
+            fungicideJournal: filterFungicideJournalForField(nextJournal, results.inputs.fieldId),
+          });
+        }
       }
     }
   };
 
-  const handleOpenJournalModal = (profile?: SavedFieldProfile | null) => {
-    setJournalModalFieldId(profile?.id ?? activeFieldId ?? undefined);
+  const handleOpenJournalModal = (fieldIdOverride?: string) => {
+    setJournalModalFieldId(
+      fieldIdOverride ?? activeSharedField?.id ?? activeFieldId ?? undefined
+    );
     setIsJournalModalOpen(true);
   };
 
   const handleRestart = () => {
     setResults(null);
-    if (uiMode === 'standard' && savedFields.length > 0) {
+    if (activeSharedTarget || activeFieldId) {
       setCurrentView('fields');
     } else {
       setCurrentView('form');
@@ -408,9 +1014,11 @@ const App: React.FC = () => {
 
   const activeFieldJournalCount = useMemo(
     () =>
-      filterFungicideJournalForField(sharedJournal, activeFieldId ?? wizardInitialData.fieldId)
-        .length,
-    [sharedJournal, activeFieldId, wizardInitialData.fieldId]
+      filterFungicideJournalForField(
+        sharedJournal,
+        activeSharedField?.id ?? activeFieldId ?? wizardInitialData.fieldId
+      ).length,
+    [sharedJournal, activeSharedField?.id, activeFieldId, wizardInitialData.fieldId]
   );
 
   const renderFormOrWizard = () => {
@@ -418,10 +1026,13 @@ const App: React.FC = () => {
       return (
         <div className="max-w-3xl mx-auto">
           <InputForm
-            onGenerate={handleGenerate}
+            onGenerate={(inputs, meta) => void handleGenerate(inputs, meta)}
             isLoading={isLoading}
             onOpenValidation={() => handleNavigate('validation')}
             initialProfile={activeFieldProfile}
+            sharedContext={activeSharedAutoFill}
+            sharedContextLabel={activeSharedLabel}
+            onBackToShared={() => handleNavigate('fields')}
             externalJournal={sharedJournal}
             onExternalJournalChange={setSharedJournal}
           />
@@ -430,16 +1041,119 @@ const App: React.FC = () => {
     }
 
     return (
-      <StandardWizard
-        initialData={wizardInitialData}
-        isEditingProfile={Boolean(activeFieldId)}
-        hasSavedFields={savedFields.length > 0}
-        journalCount={activeFieldJournalCount}
-        isLoading={isLoading}
-        onSubmit={handleStandardWizardSubmit}
-        onOpenDetailedJournal={() => handleOpenJournalModal(activeFieldProfile)}
-        onBackToFields={savedFields.length > 0 ? () => handleNavigate('fields') : undefined}
-      />
+      <div>
+        <StandardWizard
+          initialData={wizardInitialData}
+          isEditingProfile={Boolean(activeFieldId || activeSharedTarget)}
+          hasSavedFields={savedFields.length > 0 || Boolean(user)}
+          isSharedFieldMode={Boolean(user && activeSharedTarget)}
+          sharedContextLabel={activeSharedLabel}
+          journalCount={activeFieldJournalCount}
+          isLoading={isLoading}
+          onSubmit={handleStandardWizardSubmit}
+          onSaveWithoutForecast={!user ? handleSaveLocalFieldWithoutForecast : undefined}
+          onOpenDetailedJournal={() => handleOpenJournalModal()}
+          onBackToFields={() => handleNavigate('fields')}
+        />
+      </div>
+    );
+  };
+
+  const renderFieldsDashboard = () => {
+    if (!authReady) {
+      return (
+        <div className="max-w-xl mx-auto my-8 p-8 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-center space-y-3">
+          <div className="mx-auto h-7 w-7 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin" />
+          <p className="text-sm font-medium text-slate-600">{t('sharedLoadingData')}</p>
+        </div>
+      );
+    }
+
+    if (user) {
+      return (
+        <SharedFieldsWorkspace
+          userDisplayName={user.displayName || ''}
+          userEmail={user.email || ''}
+          farms={sharedFarms}
+          fields={sharedFields}
+          seasons={sharedSeasons}
+          configs={sharedConfigs}
+          selectedFarmId={selectedFarmId}
+          selectedSeasonByField={selectedSeasonByField}
+          isLoadingData={isSharedLoading}
+          isForecastLoading={isLoading}
+          dbError={sharedDbError}
+          localFieldsCount={savedFields.length}
+          onSelectFarm={setSelectedFarmId}
+          onSelectSeasonForField={(fieldId, seasonId) =>
+            setSelectedSeasonByField((prev) => ({ ...prev, [fieldId]: seasonId }))
+          }
+          onRunForecast={(field, season) => void runForecastForSharedFieldSeason(field, season)}
+          onConfigureForecast={handleConfigureSharedField}
+          onLogTreatment={handleOpenQuickTreatmentShared}
+          onOpenMigrationModal={() => setIsMigrationModalOpen(true)}
+          onStartOneTimeForecast={handleStartOneTimeForecast}
+          onOpenDetailedJournal={() => handleOpenJournalModal()}
+          onSwitchAccount={() => void reauthenticateWithGoogle()}
+          onSignOut={() => void signOutUser()}
+        />
+      );
+    }
+
+    return (
+      <div className="max-w-5xl mx-auto space-y-8">
+        {/* Harvest Consulting Shared DB Start / Sign-In Screen */}
+        <section className="rounded-2xl bg-white border border-emerald-200/90 shadow-xs p-6 sm:p-8 space-y-6">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              Harvest Consulting
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              {t('sharedAuthBannerTitle')}
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {t('sharedAuthBannerBody')}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={() => void signInWithGoogle()}
+              className="px-6 py-3 min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-sm font-bold transition-colors shadow-xs"
+            >
+              {isSigningIn ? t('sharedAuthSigningIn') : t('sharedAuthSignInGoogle')}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleStartOneTimeForecast}
+              className="px-5 py-3 min-h-[46px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors"
+            >
+              {t('sharedOneTimeForecastBtn')}
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-500 border-t border-slate-100 pt-4">
+            {t('sharedAuthReauthHint')}
+          </p>
+        </section>
+
+        {/* Optional local legacy fields saved on this browser */}
+        {savedFields.length > 0 && (
+          <SavedFieldsDashboard
+            fields={savedFields}
+            isLoading={isLoading}
+            onRefreshForecast={(p) => void handleRefreshFieldProfile(p)}
+            onLogTreatment={(p) => handleOpenQuickTreatmentLocal(p)}
+            onEditSettings={handleEditFieldSettings}
+            onDeleteField={handleDeleteFieldProfile}
+            onAddNewField={handleStartOneTimeForecast}
+            onOpenDetailedJournal={(p) => handleOpenJournalModal(p?.id)}
+          />
+        )}
+      </div>
     );
   };
 
@@ -453,38 +1167,14 @@ const App: React.FC = () => {
             <p className="font-bold text-sm">{t('errorTitle')}</p>
             <p className="text-sm mt-0.5">{t(error, errorParams)}</p>
           </div>
-          {currentView === 'fields' ? (
-            <SavedFieldsDashboard
-              fields={savedFields}
-              isLoading={isLoading}
-              onRefreshForecast={(p) => handleRefreshFieldProfile(p)}
-              onLogTreatment={(p) => handleOpenQuickTreatment(p)}
-              onEditSettings={handleEditFieldSettings}
-              onDeleteField={handleDeleteFieldProfile}
-              onAddNewField={handleAddNewField}
-              onOpenDetailedJournal={(p) => handleOpenJournalModal(p)}
-            />
-          ) : (
-            renderFormOrWizard()
-          )}
+          {currentView === 'fields' ? renderFieldsDashboard() : renderFormOrWizard()}
         </div>
       );
     }
 
     switch (currentView) {
       case 'fields':
-        return (
-          <SavedFieldsDashboard
-            fields={savedFields}
-            isLoading={isLoading}
-            onRefreshForecast={(p) => handleRefreshFieldProfile(p)}
-            onLogTreatment={(p) => handleOpenQuickTreatment(p)}
-            onEditSettings={handleEditFieldSettings}
-            onDeleteField={handleDeleteFieldProfile}
-            onAddNewField={handleAddNewField}
-            onOpenDetailedJournal={(p) => handleOpenJournalModal(p)}
-          />
-        );
+        return renderFieldsDashboard();
       case 'form':
         return renderFormOrWizard();
       case 'results':
@@ -493,17 +1183,23 @@ const App: React.FC = () => {
           return (
             <StandardResultsView
               result={results}
-              fieldName={activeFieldProfile?.name}
+              fieldName={activeSharedField?.fieldName ?? activeFieldProfile?.name}
               treatmentAnswer={lastTreatmentAnswer}
-              hasSavedFields={savedFields.length > 0}
+              hasSavedFields={Boolean(user) || savedFields.length > 0}
               onRestart={handleRestart}
               onRefreshForecast={
-                activeFieldProfile
-                  ? () => handleRefreshFieldProfile(activeFieldProfile)
-                  : () => handleGenerate(results.inputs)
+                activeSharedField && activeSharedSeason
+                  ? () => void runForecastForSharedFieldSeason(activeSharedField, activeSharedSeason)
+                  : activeFieldProfile
+                  ? () => void handleRefreshFieldProfile(activeFieldProfile)
+                  : () => void handleGenerate(results.inputs)
               }
-              onLogTreatment={() => handleOpenQuickTreatment(activeFieldProfile)}
-              onBackToFields={savedFields.length > 0 ? () => handleNavigate('fields') : undefined}
+              onLogTreatment={() =>
+                activeSharedField
+                  ? handleOpenQuickTreatmentShared(activeSharedField, activeSharedSeason ?? undefined)
+                  : handleOpenQuickTreatmentLocal(activeFieldProfile)
+              }
+              onBackToFields={() => handleNavigate('fields')}
               onNavigate={handleNavigate}
               onCardSelect={handleCardSelect}
             />
@@ -554,31 +1250,19 @@ const App: React.FC = () => {
       case 'instructions':
         return (
           <InstructionsPage
-            onBack={() =>
-              handleNavigate(
-                results ? 'results' : savedFields.length > 0 && uiMode === 'standard' ? 'fields' : 'form'
-              )
-            }
+            onBack={() => handleNavigate(results ? 'results' : 'form')}
           />
         );
       case 'models':
         return (
           <DiseaseModelsPage
-            onBack={() =>
-              handleNavigate(
-                results ? 'results' : savedFields.length > 0 && uiMode === 'standard' ? 'fields' : 'form'
-              )
-            }
+            onBack={() => handleNavigate(results ? 'results' : 'form')}
           />
         );
       case 'validation':
         return (
           <ValidationPage
-            onBack={() =>
-              handleNavigate(
-                results ? 'results' : savedFields.length > 0 && uiMode === 'standard' ? 'fields' : 'form'
-              )
-            }
+            onBack={() => handleNavigate(results ? 'results' : 'form')}
           />
         );
       default:
@@ -590,10 +1274,10 @@ const App: React.FC = () => {
     <div className="min-h-screen bg-gradient-to-b from-stone-50 via-stone-50 to-emerald-50/70 text-slate-800 flex flex-col">
       {/* Clean Single-Row Top Header */}
       <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
-        <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-4">
+        <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => handleNavigate(savedFields.length > 0 && uiMode === 'standard' ? 'fields' : 'form')}
+            onClick={handleStartOneTimeForecast}
             className="flex items-center gap-2.5 text-left min-w-0"
           >
             <LogoIcon className="h-8 w-8 sm:h-9 sm:w-9 text-emerald-700 shrink-0" />
@@ -603,6 +1287,66 @@ const App: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Google Auth Button / Account Menu */}
+            {authReady &&
+              (user ? (
+                <div className="relative" ref={accountDropdownRef}>
+                  <button
+                    type="button"
+                    onClick={() => setAccountDropdownOpen((prev) => !prev)}
+                    className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 px-2.5 py-1.5 min-h-[38px] text-xs font-semibold text-emerald-900 transition-colors max-w-[160px] sm:max-w-[220px]"
+                  >
+                    <span className="truncate">{user.displayName || user.email}</span>
+                    <ChevronDownIcon
+                      className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                        isAccountDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isAccountDropdownOpen && (
+                    <div className="absolute right-0 mt-2 w-60 bg-white rounded-xl shadow-lg z-40 border border-slate-200 p-2 space-y-1">
+                      <div className="px-3 py-2 border-b border-slate-100">
+                        <p className="text-xs font-bold text-slate-900 truncate">
+                          {user.displayName || user.email}
+                        </p>
+                        {user.email && (
+                          <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountDropdownOpen(false);
+                          void reauthenticateWithGoogle();
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                      >
+                        {t('sharedAuthSwitchAccount')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountDropdownOpen(false);
+                          void signOutUser();
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                      >
+                        {t('sharedAuthSignOut')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void signInWithGoogle()}
+                  className="px-3 py-1.5 min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  {isSigningIn ? t('sharedAuthSigningIn') : t('sharedAuthSignInGoogle')}
+                </button>
+              ))}
+
             <div className="relative" ref={langDropdownRef}>
               <button
                 type="button"
@@ -655,7 +1399,23 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Workspace Mode & Context Bar (below header — keeps top header compact on mobile) */}
+      {/* Auth Error Alert */}
+      {authErrorCode && (
+        <div className="bg-red-50 border-b border-red-200 px-4 py-2.5">
+          <div className="container mx-auto flex items-center justify-between gap-3 text-xs text-red-900">
+            <span>{t(authErrorCode)}</span>
+            <button
+              type="button"
+              onClick={clearAuthError}
+              className="font-bold text-red-700 hover:underline shrink-0"
+            >
+              {t('closeButton')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Workspace Mode & Context Bar */}
       <div className="border-b border-slate-200/70 bg-white/60">
         <div className="container mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           {/* Standard / Expert Mode Segmented Control */}
@@ -690,13 +1450,26 @@ const App: React.FC = () => {
 
           {/* Contextual Workspace Actions */}
           <div className="flex items-center gap-3 text-xs sm:text-sm">
-            {savedFields.length > 0 && currentView !== 'fields' && (
+            {currentView !== 'fields' && (
               <button
                 type="button"
                 onClick={() => handleNavigate('fields')}
                 className="font-semibold text-slate-600 hover:text-emerald-800 transition-colors whitespace-nowrap"
               >
-                {t('savedFieldsTitle')} ({savedFields.length})
+                {user
+                  ? `${t('savedFieldsTitle')} (${sharedFields.length})`
+                  : savedFields.length > 0
+                  ? `${t('savedFieldsTitle')} (${savedFields.length})`
+                  : t('savedFieldsTitle')}
+              </button>
+            )}
+            {currentView !== 'form' && (
+              <button
+                type="button"
+                onClick={handleStartOneTimeForecast}
+                className="font-semibold text-slate-600 hover:text-emerald-800 transition-colors whitespace-nowrap"
+              >
+                {t('sharedOneTimeForecastBtn')}
               </button>
             )}
             {uiMode === 'expert' && (
@@ -740,17 +1513,17 @@ const App: React.FC = () => {
           handleNavigate(view);
           setSidebarOpen(false);
         }}
-        onOpenJournal={() => handleOpenJournalModal(activeFieldProfile)}
+        onOpenJournal={() => handleOpenJournalModal()}
       />
 
       {/* Quick Treatment Modal */}
       <QuickTreatmentModal
         isOpen={isQuickTreatOpen}
-        fieldName={quickTreatField?.name}
-        selectedDiseases={quickTreatField?.selectedDiseases}
+        fieldName={quickTreatTargetFieldName}
+        selectedDiseases={quickTreatTargetDiseases}
         onClose={() => setIsQuickTreatOpen(false)}
         onSave={handleSaveQuickTreatment}
-        onOpenFullJournal={() => handleOpenJournalModal(quickTreatField)}
+        onOpenFullJournal={() => handleOpenJournalModal(quickTreatTargetFieldId ?? undefined)}
       />
 
       {/* Separate Detailed Fungicide Journal Modal */}
@@ -765,6 +1538,32 @@ const App: React.FC = () => {
         selectedDiseases={journalModalField?.selectedDiseases}
         onClose={() => setIsJournalModalOpen(false)}
       />
+
+      {/* Missing Coordinates / Optional Season Data Modal */}
+      <MissingForecastDataModal
+        isOpen={Boolean(missingDataTarget)}
+        field={missingDataTarget?.field ?? null}
+        season={missingDataTarget?.season ?? null}
+        isSaving={isSavingMissingData}
+        errorMessage={missingDataError}
+        onClose={() => setMissingDataTarget(null)}
+        onConfirm={(payload) => void handleConfirmMissingForecastData(payload)}
+      />
+
+      {/* Local Fields Migration Modal (tdf_saved_field_profiles_v1 -> Shared Firebase) */}
+      {user && (
+        <LocalFieldsMigrationModal
+          isOpen={isMigrationModalOpen}
+          uid={user.uid}
+          localFields={savedFields}
+          farms={sharedFarms}
+          sharedFields={sharedFields}
+          sharedSeasons={sharedSeasons}
+          configs={sharedConfigs}
+          onClose={() => setIsMigrationModalOpen(false)}
+          onRemoveLocalField={handleDeleteFieldProfile}
+        />
+      )}
     </div>
   );
 };

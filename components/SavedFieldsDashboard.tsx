@@ -146,9 +146,15 @@ export const SavedFieldsDashboard: React.FC<SavedFieldsDashboardProps> = ({
                       <p className="mt-1 text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                         <span>{cultivationLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono">
-                          {profile.lat.toFixed(4)}, {profile.lon.toFixed(4)}
-                        </span>
+                        {typeof profile.lat === 'number' && typeof profile.lon === 'number' ? (
+                          <span className="font-mono">
+                            {profile.lat.toFixed(4)}, {profile.lon.toFixed(4)}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-amber-800">
+                            {t('coordsNotSpecified')}
+                          </span>
+                        )}
                         {profile.hybrid && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -233,11 +239,21 @@ export const SavedFieldsDashboard: React.FC<SavedFieldsDashboardProps> = ({
                   <button
                     type="button"
                     disabled={isLoading}
-                    onClick={() => onRefreshForecast(profile)}
+                    onClick={() => {
+                      if (typeof profile.lat !== 'number' || typeof profile.lon !== 'number') {
+                        onEditSettings(profile);
+                      } else {
+                        onRefreshForecast(profile);
+                      }
+                    }}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white font-bold text-sm transition-colors shadow-sm"
                   >
                     <RestartIcon className="w-4 h-4 shrink-0" />
-                    <span>{t('savedFieldRefreshBtn')}</span>
+                    <span>
+                      {typeof profile.lat !== 'number' || typeof profile.lon !== 'number'
+                        ? t('sharedEditCoordsBtn')
+                        : t('savedFieldRefreshBtn')}
+                    </span>
                   </button>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button

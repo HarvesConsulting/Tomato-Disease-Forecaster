@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format, subDays } from 'date-fns';
 import type { CropGrowthStage, ExtendedDiseaseKey, StandardTreatmentAnswer } from '../types';
@@ -7,15 +7,14 @@ import {
   getRecommendedDiseasesForCultivation,
   type StandardWizardData,
 } from '../services/savedFieldsStore';
+import { parseCoordinatePair } from '../services/harvestSharedDbService';
+import { CoordinateInputPanel } from './CoordinateInputPanel';
 import {
   ArrowLeftIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  CrosshairIcon,
 } from './Icons';
-
-declare const L: any;
 
 export const FRIENDLY_DISEASE_KEY_MAP: Record<ExtendedDiseaseKey, string> = {
   'Phytophthora infestans': 'friendlyDiseaseLateBlight',
@@ -33,9 +32,12 @@ interface StandardWizardProps {
   initialData: StandardWizardData;
   isEditingProfile?: boolean;
   hasSavedFields?: boolean;
+  isSharedFieldMode?: boolean;
+  sharedContextLabel?: string;
   journalCount: number;
   isLoading: boolean;
   onSubmit: (data: StandardWizardData, saveProfile: boolean) => void;
+  onSaveWithoutForecast?: (data: StandardWizardData) => void;
   onOpenDetailedJournal: () => void;
   onBackToFields?: () => void;
 }
@@ -44,15 +46,28 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
   initialData,
   isEditingProfile = false,
   hasSavedFields = false,
+  isSharedFieldMode = false,
+  sharedContextLabel,
   journalCount,
   isLoading,
   onSubmit,
+  onSaveWithoutForecast,
   onOpenDetailedJournal,
   onBackToFields,
 }) => {
   const { t } = useTranslation();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [data, setData] = useState<StandardWizardData>(initialData);
+  const [latInput, setLatInput] = useState<string>(
+    typeof initialData.lat === 'number' && Number.isFinite(initialData.lat)
+      ? initialData.lat.toFixed(6)
+      : ''
+  );
+  const [lonInput, setLonInput] = useState<string>(
+    typeof initialData.lon === 'number' && Number.isFinite(initialData.lon)
+      ? initialData.lon.toFixed(6)
+      : ''
+  );
   const [saveProfile, setSaveProfile] = useState<boolean>(true);
   const [isExtraCropOpen, setIsExtraCropOpen] = useState<boolean>(
     Boolean(
@@ -63,115 +78,43 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
     )
   );
   const [isDiseaseCustomizerOpen, setIsDiseaseCustomizerOpen] = useState<boolean>(false);
-  const [isLocating, setIsLocating] = useState<boolean>(false);
   const [stepError, setStepError] = useState<string>('');
-
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
 
   // Keep synced when switching which field is being edited
   useEffect(() => {
     setData(initialData);
+    setLatInput(
+      typeof initialData.lat === 'number' && Number.isFinite(initialData.lat)
+        ? initialData.lat.toFixed(6)
+        : ''
+    );
+    setLonInput(
+      typeof initialData.lon === 'number' && Number.isFinite(initialData.lon)
+        ? initialData.lon.toFixed(6)
+        : ''
+    );
     setStep(1);
     setStepError('');
   }, [initialData]);
 
-  // Initialize Leaflet map whenever Step 1 is active
-  useEffect(() => {
-    if (step !== 1) return;
-    const container = mapContainerRef.current;
-    if (!container || typeof L === 'undefined') return;
-
-    if (mapRef.current) {
-      mapRef.current.remove();
-      mapRef.current = null;
-      markerRef.current = null;
-    }
-
-    const map = L.map(container, {
-      center: [data.lat, data.lon],
-      zoom: 10,
-      attributionControl: false,
-    });
-    mapRef.current = map;
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-    L.control.attribution({ position: 'bottomleft' }).addTo(map);
-
-    const marker = L.marker([data.lat, data.lon], { draggable: true }).addTo(map);
-    markerRef.current = marker;
-
-    const timer = setTimeout(() => {
-      if (mapRef.current) mapRef.current.invalidateSize();
-    }, 120);
-
-    const handleCoordsChange = (e: any) => {
-      const latlng = e.latlng || e.target.getLatLng();
-      const newLat = Number(latlng.lat.toFixed(6));
-      const newLon = Number(latlng.lng.toFixed(6));
-      if (e.latlng && markerRef.current) {
-        markerRef.current.setLatLng(latlng);
-      }
+  const handleCoordinatesChange = (nextLat: string, nextLon: string) => {
+    setLatInput(nextLat);
+    setLonInput(nextLon);
+    setStepError('');
+    const parsed = parseCoordinatePair(nextLat, nextLon);
+    if (parsed.valid && parsed.lat !== null && parsed.lon !== null) {
       try {
-        localStorage.setItem('savedLat', String(newLat));
-        localStorage.setItem('savedLon', String(newLon));
+        localStorage.setItem('savedLat', String(parsed.lat));
+        localStorage.setItem('savedLon', String(parsed.lon));
       } catch {
         // ignore storage quota
       }
-      setData((prev) => ({ ...prev, lat: newLat, lon: newLon }));
-    };
-
-    map.on('click', handleCoordsChange);
-    marker.on('dragend', handleCoordsChange);
-
-    return () => {
-      clearTimeout(timer);
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        markerRef.current = null;
-      }
-    };
-  }, [step]);
-
-  // Keep map pin synced if coordinates change via geolocation button
-  const updateMapView = (lat: number, lon: number) => {
-    if (mapRef.current) {
-      mapRef.current.setView([lat, lon], 13);
-      if (markerRef.current) {
-        markerRef.current.setLatLng([lat, lon]);
-      }
+      setData((prev) => ({ ...prev, lat: parsed.lat, lon: parsed.lon }));
+    } else if (parsed.empty) {
+      setData((prev) => ({ ...prev, lat: null, lon: null }));
+    } else {
+      setData((prev) => ({ ...prev, lat: null, lon: null }));
     }
-  };
-
-  const handleUseMyLocation = () => {
-    if (!navigator.geolocation) {
-      setStepError(t('geolocationError'));
-      return;
-    }
-    setIsLocating(true);
-    setStepError('');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setIsLocating(false);
-        const newLat = Number(pos.coords.latitude.toFixed(6));
-        const newLon = Number(pos.coords.longitude.toFixed(6));
-        try {
-          localStorage.setItem('savedLat', String(newLat));
-          localStorage.setItem('savedLon', String(newLon));
-        } catch {
-          // ignore
-        }
-        setData((prev) => ({ ...prev, lat: newLat, lon: newLon }));
-        updateMapView(newLat, newLon);
-      },
-      () => {
-        setIsLocating(false);
-        setStepError(t('geolocationError'));
-      },
-      { enableHighAccuracy: false, timeout: 10000 }
-    );
   };
 
   const handleCultivationChange = (cultivationType: 'open_field' | 'greenhouse') => {
@@ -222,14 +165,10 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
   const goToNext = () => {
     setStepError('');
     if (step === 1) {
-      if (
-        !Number.isFinite(data.lat) ||
-        !Number.isFinite(data.lon) ||
-        data.lat < -90 ||
-        data.lat > 90 ||
-        data.lon < -180 ||
-        data.lon > 180
-      ) {
+      const parsed = parseCoordinatePair(latInput, lonInput);
+      // Allow empty coordinates while stepping through to save a field without coordinates,
+      // but reject half-filled or out-of-range values immediately.
+      if (!parsed.empty && !parsed.valid) {
         setStepError(t('errorInvalidCoordinates'));
         return;
       }
@@ -248,11 +187,34 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
   const handleGenerateClick = (e: React.FormEvent) => {
     e.preventDefault();
     setStepError('');
+    const parsed = parseCoordinatePair(latInput, lonInput);
+    if (!parsed.valid || parsed.lat === null || parsed.lon === null) {
+      setStepError(t('coordsRequiredBeforeForecast'));
+      setStep(1);
+      return;
+    }
     if (data.selectedDiseases.length === 0) {
       setStepError(t('errorSelectDisease'));
       return;
     }
-    onSubmit(data, saveProfile);
+    onSubmit({ ...data, lat: parsed.lat, lon: parsed.lon }, saveProfile);
+  };
+
+  const handleSaveFieldOnlyClick = () => {
+    setStepError('');
+    const parsed = parseCoordinatePair(latInput, lonInput);
+    if (!parsed.empty && !parsed.valid) {
+      setStepError(t('errorInvalidCoordinates'));
+      setStep(1);
+      return;
+    }
+    if (onSaveWithoutForecast) {
+      onSaveWithoutForecast({
+        ...data,
+        lat: parsed.valid ? parsed.lat : null,
+        lon: parsed.valid ? parsed.lon : null,
+      });
+    }
   };
 
   const stepsMeta = [
@@ -267,7 +229,7 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
   return (
     <div className="max-w-2xl mx-auto">
       {/* Top context bar when returning to saved fields */}
-      {(hasSavedFields || isEditingProfile) && onBackToFields && (
+      {(hasSavedFields || isEditingProfile || isSharedFieldMode) && onBackToFields && (
         <div className="mb-4 flex items-center justify-between gap-2">
           <button
             type="button"
@@ -275,13 +237,22 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
             className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-emerald-800 transition-colors py-1.5"
           >
             <ArrowLeftIcon className="w-4 h-4" />
-            <span>{t('wizardBackToFields')}</span>
+            <span>
+              {isSharedFieldMode ? t('sharedBackToSharedWorkspace') : t('wizardBackToFields')}
+            </span>
           </button>
           {isEditingProfile && data.fieldName && (
-            <span className="text-xs font-medium text-slate-500 truncate max-w-[200px]">
+            <span className="text-xs font-medium text-slate-500 truncate max-w-[220px]">
               {t('wizardEditingField', { name: data.fieldName })}
             </span>
           )}
+        </div>
+      )}
+
+      {isSharedFieldMode && sharedContextLabel && (
+        <div className="mb-4 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+          <p className="font-bold">{sharedContextLabel}</p>
+          <p className="text-emerald-800">{t('sharedSettingsSaveNote')}</p>
         </div>
       )}
 
@@ -362,32 +333,18 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
                 <p className="mt-1 text-sm text-slate-600">{t('wizardStep1Subtitle')}</p>
               </div>
 
-              {/* Map & Geolocation */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-slate-500">{t('wizardMapHint')}</span>
-                  <button
-                    type="button"
-                    onClick={handleUseMyLocation}
-                    disabled={isLocating}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <CrosshairIcon className="w-4 h-4 shrink-0" />
-                    <span>{isLocating ? t('wizardGeoLocating') : t('wizardGeoBtn')}</span>
-                  </button>
-                </div>
-
-                <div
-                  ref={mapContainerRef}
-                  className="h-60 sm:h-72 w-full rounded-xl border border-slate-200 bg-slate-100 z-0 overflow-hidden"
+              {/* Manual Coordinates & Browser Geolocation (no paid map services) */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <CoordinateInputPanel
+                  latValue={latInput}
+                  lonValue={lonInput}
+                  onChange={handleCoordinatesChange}
+                  allowEmpty={!isSharedFieldMode}
+                  idPrefix="wizard"
                 />
-
-                <p className="text-xs text-slate-500 text-center font-mono tabular-nums">
-                  {t('mapCoordinates', {
-                    lat: data.lat.toFixed(4),
-                    lon: data.lon.toFixed(4),
-                  })}
-                </p>
+                {!isSharedFieldMode && (
+                  <p className="text-xs text-slate-500">{t('coordsOptionalSaveHint')}</p>
+                )}
               </div>
 
               {/* Cultivation Type */}
@@ -994,13 +951,27 @@ export const StandardWizard: React.FC<StandardWizardProps> = ({
                 <ChevronRightIcon className="w-4 h-4" />
               </button>
             ) : (
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-8 py-3.5 min-h-[52px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white font-bold text-base transition-colors shadow-sm whitespace-nowrap"
-              >
-                <span>{isLoading ? t('submitLoading') : t('wizardSaveAndForecast')}</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-end gap-2.5 ml-auto">
+                {!isSharedFieldMode &&
+                  onSaveWithoutForecast &&
+                  parseCoordinatePair(latInput, lonInput).empty && (
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={handleSaveFieldOnlyClick}
+                      className="inline-flex items-center justify-center px-4 py-3 min-h-[48px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap"
+                    >
+                      {t('coordsSaveWithoutCoordsBtn')}
+                    </button>
+                  )}
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-8 py-3.5 min-h-[52px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white font-bold text-base transition-colors shadow-sm whitespace-nowrap"
+                >
+                  <span>{isLoading ? t('submitLoading') : t('wizardSaveAndForecast')}</span>
+                </button>
+              </div>
             )}
           </div>
         </form>

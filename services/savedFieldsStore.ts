@@ -102,13 +102,23 @@ export function loadSavedFields(storage: Storage | null = getSafeStorage()): Sav
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
-      (item: any): item is SavedFieldProfile =>
-        item &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        Number.isFinite(Number(item.lat)) &&
-        Number.isFinite(Number(item.lon)) &&
-        (item.cultivationType === 'open_field' || item.cultivationType === 'greenhouse')
+      (item: any): item is SavedFieldProfile => {
+        if (
+          !item ||
+          typeof item.id !== 'string' ||
+          typeof item.name !== 'string' ||
+          (item.cultivationType !== 'open_field' && item.cultivationType !== 'greenhouse')
+        ) {
+          return false;
+        }
+        const bothNull = item.lat === null && item.lon === null;
+        const bothValid =
+          typeof item.lat === 'number' &&
+          typeof item.lon === 'number' &&
+          Number.isFinite(item.lat) &&
+          Number.isFinite(item.lon);
+        return bothNull || bothValid;
+      }
     );
   } catch {
     return [];
@@ -191,9 +201,10 @@ export function createQuickTreatmentJournalEntry(params: {
 
 export interface StandardWizardData {
   fieldId?: string;
+  seasonId?: string;
   fieldName: string;
-  lat: number;
-  lon: number;
+  lat: number | null;
+  lon: number | null;
   cultivationType: 'open_field' | 'greenhouse';
   cropPlantingDate: string; // Optional seedling transplanting date YYYY-MM-DD
   cropStage: CropGrowthStage;
@@ -211,13 +222,22 @@ export function createDefaultWizardData(
   savedLat?: string | null,
   savedLon?: string | null
 ): StandardWizardData {
-  const latNum = Number(savedLat);
-  const lonNum = Number(savedLon);
+  const hasSaved = Boolean(savedLat && savedLat.trim() !== '' && savedLon && savedLon.trim() !== '');
+  const latNum = hasSaved ? Number(savedLat) : NaN;
+  const lonNum = hasSaved ? Number(savedLon) : NaN;
+  const coordsValid =
+    Number.isFinite(latNum) &&
+    Number.isFinite(lonNum) &&
+    latNum >= -90 &&
+    latNum <= 90 &&
+    lonNum >= -180 &&
+    lonNum <= 180;
   return {
     fieldId: undefined,
+    seasonId: undefined,
     fieldName: '',
-    lat: Number.isFinite(latNum) && latNum >= -90 && latNum <= 90 ? latNum : 46.75,
-    lon: Number.isFinite(lonNum) && lonNum >= -180 && lonNum <= 180 ? lonNum : 33.36,
+    lat: coordsValid ? latNum : null,
+    lon: coordsValid ? lonNum : null,
     cultivationType: 'open_field',
     cropPlantingDate: '',
     cropStage: 'vegetative',
@@ -239,6 +259,7 @@ export function createDefaultWizardData(
 export function wizardDataFromProfile(profile: SavedFieldProfile): StandardWizardData {
   return {
     fieldId: profile.id,
+    seasonId: undefined,
     fieldName: profile.name,
     lat: profile.lat,
     lon: profile.lon,
@@ -344,6 +365,19 @@ export function buildStandardPredictionInput(params: {
   const hasTomcast = selectedDiseases.some(isTomcastDisease);
   const hasLateBlight = selectedDiseases.includes('Phytophthora infestans');
   const hasBacterialSpot = selectedDiseases.includes('Xanthomonas campestris');
+
+  if (
+    typeof data.lat !== 'number' ||
+    typeof data.lon !== 'number' ||
+    !Number.isFinite(data.lat) ||
+    !Number.isFinite(data.lon) ||
+    data.lat < -90 ||
+    data.lat > 90 ||
+    data.lon < -180 ||
+    data.lon > 180
+  ) {
+    throw new Error('Valid field coordinates are required before running a forecast.');
+  }
 
   const predictionInput: PredictionInput = {
     fieldId: data.fieldId,

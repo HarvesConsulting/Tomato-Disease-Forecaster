@@ -2,6 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './i18n';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FirebaseAuthProvider } from './contexts/FirebaseAuthContext';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -11,6 +13,10 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <FirebaseAuthProvider>
+        <App />
+      </FirebaseAuthProvider>
+    </ErrorBoundary>
   </React.StrictMode>
 );

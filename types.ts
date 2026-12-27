@@ -1517,8 +1517,8 @@ export interface SavedFieldForecastSummary {
 export interface SavedFieldProfile {
   id: string;
   name: string;
-  lat: number;
-  lon: number;
+  lat: number | null;
+  lon: number | null;
   plantingDate?: string; // Seedling transplanting date 'YYYY-MM-DD'
   cultivationType: 'open_field' | 'greenhouse';
   cropStage?: CropGrowthStage;
@@ -1534,3 +1534,120 @@ export interface SavedFieldProfile {
   createdAtIso: string;
   updatedAtIso: string;
 }
+
+// ============================================================================
+// Harvest Consulting Shared Database (Crop Protection <-> Disease Forecaster)
+// ============================================================================
+
+export interface SharedFarmProfile {
+  id: string;
+  ownerId: string;
+  farmName: string;
+  region?: string;
+  totalAreaHa?: number;
+  defaultPlotType?: 'field' | 'home';
+  defaultAreaUnit?: 'га' | 'соток';
+  notes?: string;
+  isDefault?: boolean;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface SharedFieldPassport {
+  id: string;
+  ownerId: string;
+  farmId: string;
+  fieldName: string;
+  areaHa: number;
+  country: string;
+  region?: string;
+  latitude?: number;
+  longitude?: number;
+  timezone: string;
+  cultivationType: CultivationType;
+  soilType?: string;
+  irrigationType?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface SharedFieldSeason {
+  seasonId: string;
+  fieldId: string;
+  ownerId: string;
+  year: number;
+  cropType: string;
+  hybridName?: string;
+  plantingDate?: string; // 'YYYY-MM-DD'
+  harvestDate?: string; // 'YYYY-MM-DD'
+  cropStage?: string;
+  rowSpacingCm?: number;
+  plantSpacingCm?: number;
+  plantDensity?: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface DiseaseForecastModelSettings {
+  leafWetnessMethod?: LeafWetnessMethod;
+  rhThreshold?: number;
+  dpdWetThreshold?: number;
+  dpdDryThreshold?: number;
+  tomcastStrategy?: TomcastStrategyPreset;
+  tomcastFirstThreshold?: number;
+  tomcastSubsequentThreshold?: number;
+  tomcastDayBoundary?: TomcastDayBoundary;
+  bacterialSpotThreshold?: BacterialSpotThresholdPreset;
+  confirmedLateBlightNearby?: boolean;
+}
+
+export interface DiseaseForecastRiskFactors {
+  damagedTissuesPresent?: boolean;
+  overheadIrrigationOverride?: boolean | null;
+  treatmentAnswer?: StandardTreatmentAnswer;
+}
+
+/**
+ * Disease Forecaster-specific settings stored in Firestore `disease_forecast_configs/{configId}`.
+ * Linked strictly to shared `fieldId` and `seasonId` WITHOUT duplicating FieldPassport or FieldSeason attributes.
+ */
+export interface DiseaseForecastConfigDoc {
+  configId: string;
+  ownerId: string;
+  fieldId: string;
+  seasonId: string;
+  selectedDiseases: ExtendedDiseaseKey[];
+  customDiseasesSelected: boolean;
+  forecastDays: 5 | 7 | 10 | 14;
+  modelSettings?: DiseaseForecastModelSettings;
+  riskFactors?: DiseaseForecastRiskFactors;
+  lastForecastSummary?: SavedFieldForecastSummary;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface AutoFilledForecastContext {
+  fieldId: string;
+  seasonId: string;
+  farmId: string;
+  fieldName: string;
+  lat: number | null;
+  lon: number | null;
+  timezone: string;
+  cultivationType: CultivationType;
+  plantingDate: string | null;
+  hybridName: string | null;
+  rawCropStage: string | null;
+  mappedCropStage: CropGrowthStage | null;
+  irrigationType: string | null;
+  inferredOverheadIrrigation: boolean | null;
+  selectedDiseases: ExtendedDiseaseKey[];
+  customDiseasesSelected: boolean;
+  forecastDays: 5 | 7 | 10 | 14;
+  modelSettings?: DiseaseForecastModelSettings;
+  riskFactors?: DiseaseForecastRiskFactors;
+  isTomatoSeason: boolean;
+  missingRequired: ('coordinates' | 'tomato_season')[];
+  missingRecommended: ('plantingDate' | 'cropStage' | 'irrigationType')[];
+}
+

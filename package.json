@@ -7,13 +7,17 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "tsc --noEmit && eslint firestore.rules"
   },
   "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "date-fns": "^4.1.0",
+    "eslint": "^10.17.0",
+    "firebase": "^13.5.1",
+    "i18next": "^23.11.5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "date-fns": "^4.1.0",
-    "i18next": "^23.11.5",
     "react-i18next": "^14.1.2"
   },
   "devDependencies": {

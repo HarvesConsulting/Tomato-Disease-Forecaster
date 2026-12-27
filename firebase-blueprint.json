@@ -1,0 +1,1802 @@
+{
+  "entities": {
+    "ProtectionPlan": {
+      "title": "ProtectionPlan",
+      "description": "Saved integrated vegetable crop protection schedule with field metadata, sowing date, area, and weekly spray treatments.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this plan.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional FarmProfile document ID scoping this protection plan to a specific farm.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldId": {
+          "type": "string",
+          "description": "Optional FieldPassport document ID linking this protection plan to a unified field passport.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "description": "Optional FieldSeason document ID linking this protection plan to a specific growing season.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Vegetable crop name from CropType enum.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "plotType": {
+          "type": "string",
+          "description": "Plot scale type: home or field.",
+          "enum": [
+            "home",
+            "field"
+          ]
+        },
+        "fieldName": {
+          "type": "string",
+          "description": "Field or plot label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "hybridName": {
+          "type": "string",
+          "description": "Optional cultivar or hybrid name.",
+          "maxLength": 120
+        },
+        "sowingDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Base sowing or transplanting date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "area": {
+          "type": "number",
+          "description": "Treated area size (greater than 0)."
+        },
+        "areaUnit": {
+          "type": "string",
+          "description": "Area measurement unit.",
+          "enum": [
+            "соток",
+            "га"
+          ]
+        },
+        "period": {
+          "type": "number",
+          "description": "Growing period duration in days."
+        },
+        "harvestDateOverride": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional custom harvest start date in YYYY-MM-DD format used for PHI checks.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isPreCare": {
+          "type": "boolean",
+          "description": "Whether bee-safe PreCare filter was enabled."
+        },
+        "isAdamaOnly": {
+          "type": "boolean",
+          "description": "Whether ADAMA-only portfolio mode was enabled."
+        },
+        "isUaLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products registered in the Ukrainian State Registry for the crop were allowed."
+        },
+        "isEuLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products with active substances approved in the European Union were allowed."
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "When true, protects this saved protection system against accidental deletion."
+        },
+        "plan": {
+          "type": "array",
+          "description": "Ordered list of treatments with intervals, targets, and tank-mix products."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "cropType",
+        "plotType",
+        "fieldName",
+        "sowingDate",
+        "area",
+        "areaUnit",
+        "plan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompatibilityRule": {
+      "title": "CompatibilityRule",
+      "description": "User-defined tank-mix compatibility rule evaluated by formulation pair or active ingredient pair.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who created this rule.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ruleType": {
+          "type": "string",
+          "description": "Compatibility check axis: formulation or active_ingredient.",
+          "enum": [
+            "formulation",
+            "active_ingredient"
+          ]
+        },
+        "itemA": {
+          "type": "string",
+          "description": "First formulation code or active ingredient name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "itemB": {
+          "type": "string",
+          "description": "Second formulation code or active ingredient name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "description": "Tank-mix compatibility verdict.",
+          "enum": [
+            "incompatible",
+            "conditional",
+            "compatible"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional agronomic note explaining incompatibility or mixing precautions.",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "ruleType",
+        "itemA",
+        "itemB",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductFormulation": {
+      "title": "ProductFormulation",
+      "description": "Maps a pesticide commercial product name to its formulation type for tank-mix compatibility checks.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this formulation mapping.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Commercial product name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "formulation": {
+          "type": "string",
+          "description": "Formulation code (e.g. КС, КЕ, ВГ, ЗП, МКС).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productName",
+        "formulation",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProtectionTemplate": {
+      "title": "ProtectionTemplate",
+      "description": "Shared reusable integrated vegetable crop protection system template readable by all users and managed by its verified creator.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who created this shared template.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Optional public display name of the agronomist who published this template (no PII such as email or phone).",
+          "maxLength": 120
+        },
+        "templateName": {
+          "type": "string",
+          "description": "Human-readable name of the protection system template.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional agronomic note or usage context for this template.",
+          "maxLength": 400
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Vegetable crop name from CropType enum.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "plotType": {
+          "type": "string",
+          "description": "Plot scale type: home or field.",
+          "enum": [
+            "home",
+            "field"
+          ]
+        },
+        "period": {
+          "type": "number",
+          "description": "Growing period duration in days."
+        },
+        "isPreCare": {
+          "type": "boolean",
+          "description": "Whether bee-safe PreCare filter was enabled."
+        },
+        "isAdamaOnly": {
+          "type": "boolean",
+          "description": "Whether ADAMA-only portfolio mode was enabled."
+        },
+        "isUaLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products registered in the Ukrainian State Registry for the crop were allowed."
+        },
+        "isEuLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products with active substances approved in the European Union were allowed."
+        },
+        "plan": {
+          "type": "array",
+          "description": "Ordered list of treatments with intervals, targets, and tank-mix products."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "templateName",
+        "cropType",
+        "plotType",
+        "plan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductRotationLimit": {
+      "title": "ProductRotationLimit",
+      "description": "Stores per-product maximum allowed applications per crop rotation (defaults to 2 across all products when not customized).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this rotation limit.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Commercial product name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "maxApplications": {
+          "type": "number",
+          "description": "Maximum allowed applications per rotation/season (integer 1..50, default 2)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productName",
+        "maxApplications",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductPrice": {
+      "title": "ProductPrice",
+      "description": "Stores manual or website-parsed commercial price and pack size for a crop protection product per authenticated agronomist.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this price record.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional FarmProfile document ID scoping this price entry to a specific farm.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Commercial product name matching catalog or custom entry.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "price": {
+          "type": "number",
+          "description": "Commercial pack price (greater than 0)."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Price currency code.",
+          "enum": [
+            "UAH",
+            "USD",
+            "EUR"
+          ]
+        },
+        "packAmount": {
+          "type": "number",
+          "description": "Package volume or weight numeric amount (greater than 0)."
+        },
+        "packUnit": {
+          "type": "string",
+          "description": "Package volume or weight unit.",
+          "enum": [
+            "л",
+            "кг",
+            "г",
+            "мл"
+          ]
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Origin of the price record: manual input or scraped from a monitoring website.",
+          "enum": [
+            "manual",
+            "parsed"
+          ]
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "Human-readable name of the price source or store.",
+          "maxLength": 120
+        },
+        "sourceUrl": {
+          "type": "string",
+          "description": "Optional HTTPS URL of the source product page.",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "matchedTitle": {
+          "type": "string",
+          "description": "Optional raw product listing title matched during website parsing.",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productName",
+        "price",
+        "currency",
+        "packAmount",
+        "packUnit",
+        "sourceType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomProduct": {
+      "title": "CustomProduct",
+      "description": "User-added or website-parsed pesticide product assigned to selected vegetable crops per authenticated agronomist.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this product entry.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Commercial product name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "productType": {
+          "type": "string",
+          "description": "Pesticide category.",
+          "enum": [
+            "fungicide",
+            "insecticide",
+            "herbicide"
+          ]
+        },
+        "manufacturer": {
+          "type": "string",
+          "description": "Manufacturer or brand name.",
+          "maxLength": 120
+        },
+        "formulation": {
+          "type": "string",
+          "description": "Formulation code (e.g. КС, КЕ, ВГ, ЗП).",
+          "maxLength": 40
+        },
+        "activeIngredient": {
+          "type": "string",
+          "description": "Active ingredient(s) in Ukrainian.",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "activeIngredientEN": {
+          "type": "string",
+          "description": "Optional active ingredient(s) in English.",
+          "maxLength": 240
+        },
+        "resistanceCode": {
+          "type": "string",
+          "description": "Optional FRAC or IRAC resistance group code.",
+          "maxLength": 40
+        },
+        "category": {
+          "type": "number",
+          "description": "Fungicide mode category: 1 contact, 2 systemic, 3 biological."
+        },
+        "applicationType": {
+          "type": "string",
+          "description": "Application method for fungicides and insecticides.",
+          "enum": [
+            "soil",
+            "foliar"
+          ]
+        },
+        "soilApplication": {
+          "type": "object",
+          "description": "Structured soil application profile: capability (none | soil_only | dual), optional methods array (up to 6 allowed method keys), optional soilRate (maxLength 120), optional soilNote (maxLength 300)."
+        },
+        "systemicType": {
+          "type": "string",
+          "description": "Insecticide systemic action type.",
+          "enum": [
+            "системний",
+            "контактний",
+            "системно-контактний",
+            "шлунковий",
+            "гормональний",
+            "грунтовий"
+          ]
+        },
+        "preCare": {
+          "type": "boolean",
+          "description": "Whether insecticide is safe for pollinators (PreCare)."
+        },
+        "rateHome": {
+          "type": "string",
+          "description": "Application rate for home plots.",
+          "maxLength": 120
+        },
+        "rateField": {
+          "type": "string",
+          "description": "Application rate for commercial fields.",
+          "maxLength": 120
+        },
+        "controls": {
+          "type": "object",
+          "description": "Map of controlled disease or pest target flags."
+        },
+        "rotDetails": {
+          "type": "object",
+          "description": "Optional detailed rot and foliar disease control flags for fungicides (alternaria, grayMold, anthracnose, septoria, stemphylium, fusarium, powderyMildew, whiteMold, phoma, cladosporium)."
+        },
+        "applicationTime": {
+          "type": "string",
+          "description": "Herbicide timing relative to emergence.",
+          "enum": [
+            "до",
+            "після",
+            "до/після"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional product usage description.",
+          "maxLength": 500
+        },
+        "applicationInfo": {
+          "type": "string",
+          "description": "Optional herbicide application info or rate.",
+          "maxLength": 240
+        },
+        "crops": {
+          "type": "array",
+          "description": "Assigned vegetable crop names from CropType enum (1 to 20 items)."
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Origin of this product record.",
+          "enum": [
+            "manual",
+            "parsed"
+          ]
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "Source website name if parsed.",
+          "maxLength": 120
+        },
+        "sourceUrl": {
+          "type": "string",
+          "description": "Optional HTTPS URL of the source page.",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productName",
+        "productType",
+        "activeIngredient",
+        "crops",
+        "sourceType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductStock": {
+      "title": "ProductStock",
+      "description": "Stores warehouse inventory remainder quantities for crop protection products per authenticated agronomist.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this stock record.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional FarmProfile document ID scoping this warehouse stock entry to a specific farm.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "description": "Commercial product name matching catalog or custom entry.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Remaining quantity currently available in stock (0 or positive)."
+        },
+        "unit": {
+          "type": "string",
+          "description": "Measurement unit of the stock remainder.",
+          "enum": [
+            "л",
+            "кг",
+            "г",
+            "мл"
+          ]
+        },
+        "batchNote": {
+          "type": "string",
+          "description": "Optional warehouse location, batch, or expiry note.",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "productName",
+        "quantity",
+        "unit",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OperationalPlan": {
+      "title": "OperationalPlan",
+      "description": "Operational crop protection schedule and per-treatment execution tracking derived from an immutable Base ProtectionPlan.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this operational plan.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional FarmProfile document ID scoping this operational plan to a specific farm.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldId": {
+          "type": "string",
+          "description": "Optional FieldPassport document ID linking this operational plan to a unified field passport.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "description": "Optional FieldSeason document ID linking this operational plan to a specific growing season.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "basePlanId": {
+          "type": "string",
+          "description": "Immutable ID of the Base ProtectionPlan from which this operational plan was created.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "basePlanSnapshot": {
+          "type": "array",
+          "description": "Immutable/synced snapshot of the base ProtectionPlan treatments for diff comparison."
+        },
+        "operationalName": {
+          "type": "string",
+          "description": "Optional operational system label.",
+          "maxLength": 140
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Vegetable crop name from CropType enum.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "plotType": {
+          "type": "string",
+          "description": "Plot scale type: home or field.",
+          "enum": [
+            "home",
+            "field"
+          ]
+        },
+        "fieldName": {
+          "type": "string",
+          "description": "Field or plot label.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "hybridName": {
+          "type": "string",
+          "description": "Optional cultivar or hybrid name.",
+          "maxLength": 120
+        },
+        "sowingDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Base sowing or transplanting date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "area": {
+          "type": "number",
+          "description": "Treated area size (greater than 0)."
+        },
+        "areaUnit": {
+          "type": "string",
+          "description": "Area measurement unit.",
+          "enum": [
+            "соток",
+            "га"
+          ]
+        },
+        "period": {
+          "type": "number",
+          "description": "Growing period duration in days."
+        },
+        "harvestDateOverride": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional custom harvest start date in YYYY-MM-DD format synchronized from base plan for PHI checks.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isPreCare": {
+          "type": "boolean",
+          "description": "Whether bee-safe PreCare filter was enabled."
+        },
+        "isAdamaOnly": {
+          "type": "boolean",
+          "description": "Whether ADAMA-only portfolio mode was enabled."
+        },
+        "isUaLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products registered in the Ukrainian State Registry for the crop were allowed."
+        },
+        "isEuLawOnly": {
+          "type": "boolean",
+          "description": "Whether only products with active substances approved in the European Union were allowed."
+        },
+        "plan": {
+          "type": "array",
+          "description": "Operational treatments with optional schedule date overrides, interim field/crop/area overrides, stock deductions, and actual execution status/records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "basePlanId",
+        "basePlanSnapshot",
+        "cropType",
+        "plotType",
+        "fieldName",
+        "sowingDate",
+        "area",
+        "areaUnit",
+        "plan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProcurementRequest": {
+      "title": "ProcurementRequest",
+      "description": "Purchase request generated from an operational interim spray treatment for additional crop protection products not fully covered by warehouse stock.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this procurement request.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "Optional FarmProfile document ID scoping this procurement request to a specific farm.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldName": {
+          "type": "string",
+          "description": "Target field or plot name for the interim treatment.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Vegetable crop name from CropType enum.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "plotType": {
+          "type": "string",
+          "description": "Plot scale type: home or field.",
+          "enum": [
+            "home",
+            "field"
+          ]
+        },
+        "area": {
+          "type": "number",
+          "description": "Treated area size (greater than 0)."
+        },
+        "areaUnit": {
+          "type": "string",
+          "description": "Area measurement unit.",
+          "enum": [
+            "соток",
+            "га"
+          ]
+        },
+        "scheduledDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Scheduled spray date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "operationalPlanId": {
+          "type": "string",
+          "description": "Optional linked OperationalPlan document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "treatmentOperationalId": {
+          "type": "string",
+          "description": "Optional operationalId of the linked interim treatment.",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Procurement fulfillment status.",
+          "enum": [
+            "pending",
+            "ordered",
+            "received",
+            "cancelled"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional agronomic or purchasing note.",
+          "maxLength": 400
+        },
+        "items": {
+          "type": "array",
+          "description": "Line items listing total need, stock deducted quantity, and quantity to purchase."
+        },
+        "totalEstimatedCost": {
+          "type": "number",
+          "description": "Optional estimated total purchase cost across items with known prices."
+        },
+        "primaryCurrency": {
+          "type": "string",
+          "description": "Primary currency of estimated purchase cost.",
+          "enum": [
+            "UAH",
+            "USD",
+            "EUR"
+          ]
+        },
+        "stockRestockedAtMs": {
+          "type": "number",
+          "description": "Timestamp in milliseconds when received goods were added to warehouse stock."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "fieldName",
+        "cropType",
+        "plotType",
+        "area",
+        "areaUnit",
+        "scheduledDate",
+        "status",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Personal profile and default agronomic preferences created automatically for each authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User full name or display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL.",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "farmName": {
+          "type": "string",
+          "description": "Optional farm, enterprise, or organization name.",
+          "maxLength": 140
+        },
+        "roleTitle": {
+          "type": "string",
+          "description": "Optional job role or title (e.g. Chief Agronomist).",
+          "maxLength": 100
+        },
+        "region": {
+          "type": "string",
+          "description": "Optional geographic region or oblast.",
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional contact phone number.",
+          "maxLength": 40
+        },
+        "defaultAreaUnit": {
+          "type": "string",
+          "description": "Preferred default area unit.",
+          "enum": [
+            "га",
+            "соток"
+          ]
+        },
+        "defaultPlotType": {
+          "type": "string",
+          "description": "Preferred default plot scale type.",
+          "enum": [
+            "field",
+            "home"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server profile creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last profile update timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest authorized sign-in."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "createdAt",
+        "updatedAt",
+        "lastLoginAt"
+      ]
+    },
+    "FarmProfile": {
+      "title": "FarmProfile",
+      "description": "Separate farm or agricultural enterprise profile so protection plans, operational schedules, stock, prices, and procurement calculations remain isolated per farm.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the agronomist who owns this farm profile.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmName": {
+          "type": "string",
+          "description": "Farm or enterprise name.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "region": {
+          "type": "string",
+          "description": "Optional geographic region or oblast.",
+          "maxLength": 100
+        },
+        "totalAreaHa": {
+          "type": "number",
+          "description": "Optional total cultivated farm area in hectares (greater than 0, up to 10,000,000)."
+        },
+        "defaultPlotType": {
+          "type": "string",
+          "description": "Default plot scale type for this farm.",
+          "enum": [
+            "field",
+            "home"
+          ]
+        },
+        "defaultAreaUnit": {
+          "type": "string",
+          "description": "Default area unit for this farm.",
+          "enum": [
+            "га",
+            "соток"
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional agronomic notes or description for this farm.",
+          "maxLength": 400
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Whether this is the default primary farm profile that also owns legacy unscoped records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "farmName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityChatMessage": {
+      "title": "CommunityChatMessage",
+      "description": "A shared community chat message posted by an agronomist to discuss plant diseases, pests, weeds, or protection practices across all users.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified message author.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public display name of the author (never raw private email or phone).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorRegion": {
+          "type": "string",
+          "description": "Optional public region or farm name for agronomic context.",
+          "maxLength": 80
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS avatar image URL.",
+          "maxLength": 500,
+          "pattern": "^https://"
+        },
+        "topic": {
+          "type": "string",
+          "description": "Discussion category for filtering.",
+          "enum": [
+            "diseases",
+            "pests",
+            "weeds",
+            "nutrition",
+            "general"
+          ]
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Optional vegetable crop name related to the question.",
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "description": "Message body describing the question, diagnosis, or recommendation (optional when photo is attached).",
+          "maxLength": 2000
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "Optional single compressed JPEG/PNG/WebP data URL of a field photo for disease or pest identification.",
+          "maxLength": 260000
+        },
+        "imageDataUrls": {
+          "type": "array",
+          "description": "Optional list of up to 3 compressed JPEG/PNG/WebP field photo data URLs attached to the message."
+        },
+        "replyToId": {
+          "type": "string",
+          "description": "Optional document ID of the message being replied to.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToAuthor": {
+          "type": "string",
+          "description": "Optional display name of the replied message author.",
+          "maxLength": 80
+        },
+        "replyToSnippet": {
+          "type": "string",
+          "description": "Optional short text preview of the replied message.",
+          "maxLength": 160
+        },
+        "isEdited": {
+          "type": "boolean",
+          "description": "Whether the author has edited this message after creation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "topic",
+        "text",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CropReferenceEntry": {
+      "title": "CropReferenceEntry",
+      "description": "Admin-managed crop reference encyclopedia entry (custom addition or override of a built-in disease, pest, or weed) including identification guide and effective active ingredients.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "Threat category in the Crops encyclopedia.",
+          "enum": [
+            "diseases",
+            "pests",
+            "weeds"
+          ]
+        },
+        "crops": {
+          "type": "array",
+          "description": "List of CropType Ukrainian names this threat applies to (up to 20)."
+        },
+        "nameUk": {
+          "type": "string",
+          "description": "Ukrainian display name of the disease, pest, or weed.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "nameEn": {
+          "type": "string",
+          "description": "English display name (falls back to Ukrainian if omitted in editor).",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "latinName": {
+          "type": "string",
+          "description": "Scientific/Latin name of the pathogen, pest, or weed.",
+          "maxLength": 160
+        },
+        "subTypeUk": {
+          "type": "string",
+          "description": "Ukrainian subtype label (e.g. Ооміцети, Сисні шкідники).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "subTypeEn": {
+          "type": "string",
+          "description": "English subtype label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "riskLevel": {
+          "type": "string",
+          "description": "Yield loss risk level.",
+          "enum": [
+            "high",
+            "medium"
+          ]
+        },
+        "descriptionUk": {
+          "type": "string",
+          "description": "Detailed Ukrainian agronomic description.",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "descriptionEn": {
+          "type": "string",
+          "description": "Detailed English agronomic description.",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "identificationUk": {
+          "type": "array",
+          "description": "List of Ukrainian field identification signs (1-20 strings)."
+        },
+        "identificationEn": {
+          "type": "array",
+          "description": "List of English field identification signs (1-20 strings)."
+        },
+        "differentialTipUk": {
+          "type": "string",
+          "description": "Optional Ukrainian diagnostic tip.",
+          "maxLength": 800
+        },
+        "differentialTipEn": {
+          "type": "string",
+          "description": "Optional English diagnostic tip.",
+          "maxLength": 800
+        },
+        "activeIngredients": {
+          "type": "array",
+          "description": "List of effective active ingredients (up to 30 objects with nameUk, nameEn, optional groupCode, noteUk, noteEn)."
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "True if created by administrator; false if overriding a built-in reference item."
+        },
+        "isDeleted": {
+          "type": "boolean",
+          "description": "Optional tombstone flag allowing administrator to hide a built-in entry."
+        },
+        "habitatZone": {
+          "type": "string",
+          "description": "Optional localization classification for pests and diseases: foliar (above-ground), soil (soil-dwelling / root-borne), or both.",
+          "enum": [
+            "foliar",
+            "soil",
+            "both"
+          ]
+        },
+        "fungicideControlKey": {
+          "type": "string",
+          "description": "Optional cross-reference key into cropData fungicides.",
+          "enum": [
+            "bacteriosis",
+            "phytophthora",
+            "rots",
+            "rootRots"
+          ]
+        },
+        "rotDetailKey": {
+          "type": "string",
+          "description": "Optional rot detail key for catalog matching.",
+          "maxLength": 60
+        },
+        "insecticideControlKey": {
+          "type": "string",
+          "description": "Optional cross-reference key into cropData insecticides.",
+          "enum": [
+            "aphids",
+            "thrips",
+            "whiteflies",
+            "mites",
+            "lepidoptera",
+            "coleoptera"
+          ]
+        },
+        "weedKeywords": {
+          "type": "array",
+          "description": "Optional list of herbicide spectrum keywords (up to 20 strings)."
+        },
+        "imageDataUrls": {
+          "type": "array",
+          "description": "Optional list of up to 3 compressed JPEG/PNG/WebP field reference photos (each <= 260000 chars) uploaded by the administrator."
+        },
+        "imageCaptions": {
+          "type": "array",
+          "description": "Optional list of up to 3 text captions (each <= 240 chars) aligned by index with imageDataUrls."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified administrator who last saved this entry.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "category",
+        "crops",
+        "nameUk",
+        "nameEn",
+        "latinName",
+        "subTypeUk",
+        "subTypeEn",
+        "riskLevel",
+        "descriptionUk",
+        "descriptionEn",
+        "identificationUk",
+        "identificationEn",
+        "differentialTipUk",
+        "differentialTipEn",
+        "activeIngredients",
+        "isCustom",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FieldPassport": {
+      "title": "FieldPassport",
+      "description": "Unified platform field passport shared across Harvest Consulting modules (Crop Protection, Tomato Disease Forecaster, Fertilizer Calculator, Smart Irrigation), scoped to an owner and farm.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "FieldPassport document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this field passport.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "farmId": {
+          "type": "string",
+          "description": "FarmProfile document ID to which this field belongs.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldName": {
+          "type": "string",
+          "description": "Human-readable name of the field or greenhouse block.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "areaHa": {
+          "type": "number",
+          "description": "Field area in hectares (greater than 0, up to 1,000,000)."
+        },
+        "country": {
+          "type": "string",
+          "description": "Country name where the field is located.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "region": {
+          "type": "string",
+          "description": "Optional oblast, state, or geographic region of the field.",
+          "maxLength": 100
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Optional field geographic latitude in decimal degrees (-90 to 90), always paired with longitude."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional field geographic longitude in decimal degrees (-180 to 180), always paired with latitude."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier for weather and schedule alignment (e.g. Europe/Kyiv).",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "cultivationType": {
+          "type": "string",
+          "description": "Cultivation environment: open field or greenhouse.",
+          "enum": [
+            "open_field",
+            "greenhouse"
+          ]
+        },
+        "soilType": {
+          "type": "string",
+          "description": "Optional soil type classification for future fertilizer and irrigation modules.",
+          "maxLength": 100
+        },
+        "irrigationType": {
+          "type": "string",
+          "description": "Optional irrigation system type for future smart irrigation modules.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "farmId",
+        "fieldName",
+        "areaHa",
+        "country",
+        "timezone",
+        "cultivationType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FieldSeason": {
+      "title": "FieldSeason",
+      "description": "Growing season record linked to a FieldPassport via fieldId, storing annual crop, hybrid, planting/harvest dates, stage, and plant density parameters.",
+      "type": "object",
+      "properties": {
+        "seasonId": {
+          "type": "string",
+          "description": "FieldSeason document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldId": {
+          "type": "string",
+          "description": "Parent FieldPassport document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this growing season.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "number",
+          "description": "Calendar growing year (integer 2000..2100)."
+        },
+        "cropType": {
+          "type": "string",
+          "description": "Vegetable crop name from CropType enum.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "hybridName": {
+          "type": "string",
+          "description": "Optional hybrid or cultivar name.",
+          "maxLength": 120
+        },
+        "plantingDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional planting or transplanting date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "harvestDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional expected or planned harvest date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "cropStage": {
+          "type": "string",
+          "description": "Optional current phenological crop stage.",
+          "maxLength": 100
+        },
+        "rowSpacingCm": {
+          "type": "number",
+          "description": "Optional row spacing in centimeters (> 0, <= 5000)."
+        },
+        "plantSpacingCm": {
+          "type": "number",
+          "description": "Optional in-row plant spacing in centimeters (> 0, <= 5000)."
+        },
+        "plantDensity": {
+          "type": "number",
+          "description": "Optional plant population density in plants per hectare (> 0, <= 100000000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "seasonId",
+        "fieldId",
+        "ownerId",
+        "year",
+        "cropType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiseaseForecastConfig": {
+      "title": "DiseaseForecastConfig",
+      "description": "Tomato Disease Forecaster-specific settings linked to a shared FieldPassport (fieldId) and FieldSeason (seasonId) without duplicating passport fields.",
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "Document ID of the DiseaseForecastConfig.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fieldId": {
+          "type": "string",
+          "description": "Referenced shared FieldPassport document ID in /fields/{fieldId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "description": "Referenced shared FieldSeason document ID in /field_seasons/{seasonId}.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "selectedDiseases": {
+          "type": "array",
+          "description": "List of selected tomato disease model keys (1..12 items)."
+        },
+        "customDiseasesSelected": {
+          "type": "boolean",
+          "description": "Whether the user manually customized the disease list."
+        },
+        "forecastDays": {
+          "type": "number",
+          "description": "Forecast horizon in days.",
+          "enum": [
+            5,
+            7,
+            10,
+            14
+          ]
+        },
+        "modelSettings": {
+          "type": "object",
+          "description": "Optional Disease Forecaster mathematical model configuration overrides."
+        },
+        "riskFactors": {
+          "type": "object",
+          "description": "Optional Disease Forecaster-specific risk factors (damaged tissues, irrigation override, treatment status)."
+        },
+        "lastForecastSummary": {
+          "type": "object",
+          "description": "Optional compact summary of the latest forecast run for dashboard display."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "configId",
+        "ownerId",
+        "fieldId",
+        "seasonId",
+        "selectedDiseases",
+        "customDiseasesSelected",
+        "forecastDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores isolated private user profiles keyed by Firebase Auth UID."
+    },
+    "/farm_profiles/{farmId}": {
+      "schema": {
+        "$ref": "#/entities/FarmProfile"
+      },
+      "description": "Stores isolated farm profiles per authenticated agronomist so protection plans, warehouse stock, prices, operational schedules, and procurement calculations stay separate per farm."
+    },
+    "/protection_plans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/ProtectionPlan"
+      },
+      "description": "Stores saved field protection systems per authenticated agronomist for consolidated reporting and weekly spray schedules."
+    },
+    "/compatibility_rules/{ruleId}": {
+      "schema": {
+        "$ref": "#/entities/CompatibilityRule"
+      },
+      "description": "Stores user-curated tank-mix compatibility rules by formulation pairs and active ingredient pairs."
+    },
+    "/product_formulations/{mappingId}": {
+      "schema": {
+        "$ref": "#/entities/ProductFormulation"
+      },
+      "description": "Stores user-assigned formulation types per pesticide product for formulation-based tank-mix compatibility checking."
+    },
+    "/product_rotation_limits/{limitId}": {
+      "schema": {
+        "$ref": "#/entities/ProductRotationLimit"
+      },
+      "description": "Stores per-product maximum allowed applications per crop rotation (defaults to 2 when absent)."
+    },
+    "/protection_templates/{templateId}": {
+      "schema": {
+        "$ref": "#/entities/ProtectionTemplate"
+      },
+      "description": "Shared library of reusable integrated crop protection templates accessible for reading by all users, with create/update/delete restricted to each template's verified creator."
+    },
+    "/product_prices/{priceId}": {
+      "schema": {
+        "$ref": "#/entities/ProductPrice"
+      },
+      "description": "Stores manual and parsed pesticide product prices and package sizes per authenticated agronomist for protection system cost estimation."
+    },
+    "/custom_products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/CustomProduct"
+      },
+      "description": "Stores user-added and website-parsed vegetable pesticides assigned to chosen crops per authenticated agronomist."
+    },
+    "/product_stock/{stockId}": {
+      "schema": {
+        "$ref": "#/entities/ProductStock"
+      },
+      "description": "Stores current warehouse stock remainders of pesticides per authenticated agronomist for net procurement calculations."
+    },
+    "/operational_plans/{operationalPlanId}": {
+      "schema": {
+        "$ref": "#/entities/OperationalPlan"
+      },
+      "description": "Stores operational protection systems derived from base plans, including weekly schedule modifications, interim treatments, and actual execution records."
+    },
+    "/procurement_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/ProcurementRequest"
+      },
+      "description": "Stores purchase requests generated when adding interim treatments that require additional pesticide procurement beyond warehouse stock."
+    },
+    "/community_messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityChatMessage"
+      },
+      "description": "Shared real-time community chat messages visible to verified signed-in agronomists for discussing crop diseases, pests, weeds, and field diagnostics, with creation restricted to verified users and editing/deletion restricted to message authors or moderator."
+    },
+    "/crop_reference_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/CropReferenceEntry"
+      },
+      "description": "Shared encyclopedia of vegetable crop diseases, pests, weeds, identification guides, and effective active ingredients readable by all signed-in users and writable strictly by the verified administrator."
+    },
+    "/fields/{fieldId}": {
+      "schema": {
+        "$ref": "#/entities/FieldPassport"
+      },
+      "description": "Independent unified field passports scoped per ownerId and farmId for cross-module Harvest Consulting integration."
+    },
+    "/field_seasons/{seasonId}": {
+      "schema": {
+        "$ref": "#/entities/FieldSeason"
+      },
+      "description": "Growing seasons linked to unified field passports via fieldId and isolated per ownerId."
+    },
+    "/disease_forecast_configs/{configId}": {
+      "schema": {
+        "$ref": "#/entities/DiseaseForecastConfig"
+      },
+      "description": "Stores Tomato Disease Forecaster-specific parameters linked to shared fieldId and seasonId, strictly isolated per ownerId."
+    }
+  }
+}

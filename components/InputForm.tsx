@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
+  AutoFilledForecastContext,
   BacterialSpotConfig,
   BacterialSpotThresholdPreset,
   BlitecastConfig,
   CropGrowthStage,
   CultivationContext,
+  DiseaseForecastModelSettings,
   FungicideApplicationEntry,
   FungicideProtectionConfig,
   HeuristicThresholdsConfig,
@@ -16,9 +18,11 @@ import type {
   TomcastStrategyPreset,
 } from '../types';
 import { format, addDays, parseISO, differenceInDays } from 'date-fns';
-import { SparklesIcon, ChevronDownIcon, CrosshairIcon, InfoIcon, CalendarIcon } from './Icons';
+import { SparklesIcon, ChevronDownIcon, InfoIcon, CalendarIcon } from './Icons';
 import { CalendarDatePicker } from './CalendarDatePicker';
 import { FungicideJournalPanel } from './FungicideJournalPanel';
+import { CoordinateInputPanel } from './CoordinateInputPanel';
+import { parseCoordinatePair } from '../services/harvestSharedDbService';
 import { DEFAULT_LEAF_WETNESS_CONFIG } from '../services/leafWetnessEngine';
 import {
   DEFAULT_TOMCAST_CONFIG,
@@ -38,14 +42,20 @@ import {
   migrateLegacyLastApplicationDate,
 } from '../services/fungicideProtectionEngine';
 
-// TypeScript declaration for the Leaflet global variable
-declare const L: any;
-
 interface InputFormProps {
-  onGenerate: (inputs: PredictionInput) => void;
+  onGenerate: (
+    inputs: PredictionInput,
+    meta?: {
+      forecastDays?: 5 | 7 | 10 | 14;
+      modelSettings?: DiseaseForecastModelSettings;
+    }
+  ) => void;
   isLoading: boolean;
   onOpenValidation?: () => void;
   initialProfile?: SavedFieldProfile | null;
+  sharedContext?: AutoFilledForecastContext | null;
+  sharedContextLabel?: string;
+  onBackToShared?: () => void;
   externalJournal?: FungicideApplicationEntry[];
   onExternalJournalChange?: (entries: FungicideApplicationEntry[]) => void;
 }
@@ -97,6 +107,9 @@ export const InputForm: React.FC<InputFormProps> = ({
   isLoading,
   onOpenValidation,
   initialProfile,
+  sharedContext,
+  sharedContextLabel,
+  onBackToShared,
   externalJournal,
   onExternalJournalChange,
 }) => {
@@ -393,22 +406,17 @@ export const InputForm: React.FC<InputFormProps> = ({
 
   // Sync coordinates and crop context when an existing SavedFieldProfile is opened in Expert mode
   useEffect(() => {
-    if (!initialProfile) return;
-    const latStr = initialProfile.lat.toFixed(6);
-    const lonStr = initialProfile.lon.toFixed(6);
-    coordsRef.current = { lat: latStr, lon: lonStr };
-    if (mapRef.current) {
-      mapRef.current.setView([initialProfile.lat, initialProfile.lon], 10);
-      if (markerRef.current) {
-        markerRef.current.setLatLng([initialProfile.lat, initialProfile.lon]);
-      }
-    }
-    if (coordsDisplayRef.current) {
-      coordsDisplayRef.current.textContent = t('mapCoordinates', {
-        lat: initialProfile.lat.toFixed(4),
-        lon: initialProfile.lon.toFixed(4),
-      });
-    }
+    if (!initialProfile || sharedContext) return;
+    setLatInput(
+      typeof initialProfile.lat === 'number' && Number.isFinite(initialProfile.lat)
+        ? initialProfile.lat.toFixed(6)
+        : ''
+    );
+    setLonInput(
+      typeof initialProfile.lon === 'number' && Number.isFinite(initialProfile.lon)
+        ? initialProfile.lon.toFixed(6)
+        : ''
+    );
     setCultivationContext((prev) => ({
       ...prev,
       cultivationType: initialProfile.cultivationType,
@@ -424,7 +432,74 @@ export const InputForm: React.FC<InputFormProps> = ({
       setBlitecastConfig((prev) => ({ ...prev, vegetationStartDate: initialProfile.plantingDate }));
       setBacterialSpotConfig((prev) => ({ ...prev, vegetationStartDate: initialProfile.plantingDate }));
     }
-  }, [initialProfile?.id]);
+  }, [initialProfile?.id, sharedContext]);
+
+  // Auto-fill from Harvest Consulting shared FieldPassport + FieldSeason + DiseaseForecastConfig
+  // NEVER fabricates missing coordinates or planting dates!
+  useEffect(() => {
+    if (!sharedContext) return;
+    setLatInput(
+      typeof sharedContext.lat === 'number' && Number.isFinite(sharedContext.lat)
+        ? sharedContext.lat.toFixed(6)
+        : ''
+    );
+    setLonInput(
+      typeof sharedContext.lon === 'number' && Number.isFinite(sharedContext.lon)
+        ? sharedContext.lon.toFixed(6)
+        : ''
+    );
+    setForecastDays(sharedContext.forecastDays);
+    if (sharedContext.selectedDiseases.length > 0) {
+      setSelectedDiseases([...sharedContext.selectedDiseases]);
+    }
+    setCultivationContext((prev) => ({
+      ...prev,
+      cultivationType: sharedContext.cultivationType,
+      cropStage: sharedContext.mappedCropStage ?? prev.cropStage,
+      overheadIrrigation:
+        typeof sharedContext.riskFactors?.overheadIrrigationOverride === 'boolean'
+          ? sharedContext.riskFactors.overheadIrrigationOverride
+          : Boolean(sharedContext.inferredOverheadIrrigation),
+      damagedTissuesPresent: Boolean(sharedContext.riskFactors?.damagedTissuesPresent),
+    }));
+    setTomcastConfig((prev) => ({
+      ...prev,
+      strategy: sharedContext.modelSettings?.tomcastStrategy ?? prev.strategy,
+      firstApplicationThreshold:
+        sharedContext.modelSettings?.tomcastFirstThreshold ?? prev.firstApplicationThreshold,
+      subsequentApplicationThreshold:
+        sharedContext.modelSettings?.tomcastSubsequentThreshold ??
+        prev.subsequentApplicationThreshold,
+      dayBoundary: sharedContext.modelSettings?.tomcastDayBoundary ?? prev.dayBoundary,
+      cropPlantingDate: sharedContext.plantingDate ?? '',
+    }));
+    setBlitecastConfig((prev) => ({
+      ...prev,
+      vegetationStartDate: sharedContext.plantingDate ?? '',
+      confirmedLateBlightNearby: Boolean(
+        sharedContext.modelSettings?.confirmedLateBlightNearby ?? prev.confirmedLateBlightNearby
+      ),
+    }));
+    setBacterialSpotConfig((prev) => ({
+      ...prev,
+      threshold: sharedContext.modelSettings?.bacterialSpotThreshold ?? prev.threshold,
+      vegetationStartDate: sharedContext.plantingDate ?? '',
+    }));
+    if (sharedContext.modelSettings) {
+      setLwdConfig((prev) => ({
+        ...prev,
+        method:
+          sharedContext.modelSettings?.leafWetnessMethod === 'dpd_rain'
+            ? 'dpd_rain'
+            : sharedContext.modelSettings?.leafWetnessMethod === 'rh90'
+            ? 'rh90'
+            : prev.method,
+        rhThreshold: sharedContext.modelSettings?.rhThreshold ?? prev.rhThreshold,
+        dpdWetThreshold: sharedContext.modelSettings?.dpdWetThreshold ?? prev.dpdWetThreshold,
+        dpdDryThreshold: sharedContext.modelSettings?.dpdDryThreshold ?? prev.dpdDryThreshold,
+      }));
+    }
+  }, [sharedContext?.fieldId, sharedContext?.seasonId]);
 
   const [fungicideProtectionConfig, setFungicideProtectionConfig] =
     useState<FungicideProtectionConfig>(() => {
@@ -501,11 +576,6 @@ export const InputForm: React.FC<InputFormProps> = ({
     }));
   };
 
-  // Refs for imperative map handling - to avoid re-renders
-  const mapRef = useRef<any>(null);
-  const markerRef = useRef<any>(null);
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const coordsDisplayRef = useRef<HTMLDivElement>(null);
   const diseaseDropdownRef = useRef<HTMLDivElement>(null);
   const lastAppDateRef = useRef<HTMLDivElement>(null);
   const plantingDateRef = useRef<HTMLDivElement>(null);
@@ -541,10 +611,20 @@ export const InputForm: React.FC<InputFormProps> = ({
     if (activePicker === 'bspotLastConfirmedApplicationDate') setActivePicker(null);
   });
 
-  // Ref to hold the most current coordinates without causing a re-render
-  const coordsRef = useRef({
-    lat: localStorage.getItem('savedLat') || '46.75',
-    lon: localStorage.getItem('savedLon') || '33.36'
+  // Explicit manual / geolocation coordinates state (no fabricated defaults when absent)
+  const [latInput, setLatInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('savedLat') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [lonInput, setLonInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('savedLon') || '';
+    } catch {
+      return '';
+    }
   });
 
   useEffect(() => {
@@ -589,94 +669,33 @@ export const InputForm: React.FC<InputFormProps> = ({
     };
   }, []);
 
-  // Effect to initialize map if container exists and doesn't have a map
-  useLayoutEffect(() => {
-    // Guard against running if the container isn't in the DOM or if it already has a map.
-    if (mapContainerRef.current && !(mapContainerRef.current as any)._leaflet_id) {
-        const initialCoords = {
-            lat: parseFloat(coordsRef.current.lat),
-            lon: parseFloat(coordsRef.current.lon)
-        };
-        
-        const map = L.map(mapContainerRef.current, {
-            center: [initialCoords.lat, initialCoords.lon],
-            zoom: 10,
-            attributionControl: false,
-        });
-        mapRef.current = map;
-
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
-        L.control.attribution({position: 'bottomleft'}).addTo(map);
-
-        const marker = L.marker([initialCoords.lat, initialCoords.lon], { draggable: true }).addTo(map);
-        markerRef.current = marker;
-        
-        setTimeout(() => {
-          if (mapRef.current) {
-            mapRef.current.invalidateSize();
-          }
-        }, 100);
-
-        const updateCoordinates = (e: any) => {
-            const isClick = !!e.latlng;
-            const latlng = e.latlng || e.target.getLatLng();
-            const newLat = latlng.lat.toFixed(6);
-            const newLon = latlng.lng.toFixed(6);
-            
-            coordsRef.current = { lat: newLat, lon: newLon };
-            
-            localStorage.setItem('savedLat', newLat);
-            localStorage.setItem('savedLon', newLon);
-            
-            if (coordsDisplayRef.current) {
-                // This `t` is from the current render, so it's not stale.
-                coordsDisplayRef.current.textContent = t('mapCoordinates', { lat: latlng.lat.toFixed(4), lon: latlng.lng.toFixed(4) });
-            }
-            
-            if (isClick) {
-                markerRef.current.setLatLng(latlng);
-            }
-        };
-
-        map.on('click', updateCoordinates);
-        marker.on('dragend', updateCoordinates);
-    }
-  }); // Runs after every render to ensure map is always initialized on the current container
-
-  // Effect to clean up the map instance when the component unmounts
-  useEffect(() => {
-    return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
+  const handleCoordinatesChange = (nextLat: string, nextLon: string) => {
+    setLatInput(nextLat);
+    setLonInput(nextLon);
+    setError('');
+    const parsed = parseCoordinatePair(nextLat, nextLon);
+    if (parsed.valid && parsed.lat !== null && parsed.lon !== null) {
+      try {
+        localStorage.setItem('savedLat', String(parsed.lat));
+        localStorage.setItem('savedLon', String(parsed.lon));
+      } catch {
+        // ignore storage quota
       }
-    };
-  }, []); // Empty array ensures this runs only on unmount
-
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    // Use the coordinates from the ref for submission, as it's the most up-to-date.
-    const { lat, lon } = coordsRef.current;
-    const parsedLat = parseFloat(lat);
-    const parsedLon = parseFloat(lon);
+    const parsed = parseCoordinatePair(latInput, lonInput);
 
-    if (
-      lat === '' ||
-      lon === '' ||
-      !Number.isFinite(parsedLat) ||
-      !Number.isFinite(parsedLon) ||
-      parsedLat < -90 ||
-      parsedLat > 90 ||
-      parsedLon < -180 ||
-      parsedLon > 180 ||
-      !plantingDate ||
-      !harvestDate
-    ) {
+    if (!parsed.valid || parsed.lat === null || parsed.lon === null || !plantingDate || !harvestDate) {
       setError(t('errorFillFields'));
       return;
     }
+
+    const parsedLat = parsed.lat;
+    const parsedLon = parsed.lon;
 
     const startDate = parseISO(plantingDate);
     const endDate = parseISO(harvestDate);
@@ -724,77 +743,67 @@ export const InputForm: React.FC<InputFormProps> = ({
         return;
     }
 
-    onGenerate({
-      fieldId: initialProfile?.id,
-      lat: parsedLat,
-      lon: parsedLon,
-      plantingDate,
-      harvestDate,
-      selectedDiseases,
-      mode,
-      lastApplicationDate: mode === 'forecast' && lastApplicationDate ? lastApplicationDate : undefined,
-      leafWetnessConfig: lwdConfig,
-      tomcastConfig: hasTomcastSelected
-        ? {
-            ...tomcastConfig,
-            cropPlantingDate: tomcastConfig.cropPlantingDate || undefined,
-            lastTomcastApplicationDate: tomcastConfig.lastTomcastApplicationDate || undefined,
-            initialAccumulatedDSV: parsedInitialDsv,
-          }
-        : undefined,
-      blitecastConfig: hasLateBlightSelected
-        ? {
-            vegetationStartDate: blitecastConfig.vegetationStartDate || undefined,
-            confirmedLateBlightNearby: Boolean(blitecastConfig.confirmedLateBlightNearby),
-          }
-        : undefined,
-      cultivationContext,
-      bacterialSpotConfig: hasBacterialSpotSelected
-        ? {
-            threshold: bacterialSpotConfig.threshold,
-            vegetationStartDate: bacterialSpotConfig.vegetationStartDate || undefined,
-            lastConfirmedApplicationDate:
-              bacterialSpotConfig.lastConfirmedApplicationDate || undefined,
-          }
-        : undefined,
-      heuristicThresholds: hasHeuristicDiseaseSelected ? heuristicThresholds : undefined,
-      fungicideJournal,
-      fungicideProtectionConfig,
-    });
+    const validDays: 5 | 7 | 10 | 14 =
+      forecastDays === 5 || forecastDays === 7 || forecastDays === 10 || forecastDays === 14
+        ? forecastDays
+        : 7;
+
+    onGenerate(
+      {
+        fieldId: sharedContext?.fieldId ?? initialProfile?.id,
+        lat: parsedLat,
+        lon: parsedLon,
+        plantingDate,
+        harvestDate,
+        selectedDiseases,
+        mode,
+        lastApplicationDate: mode === 'forecast' && lastApplicationDate ? lastApplicationDate : undefined,
+        leafWetnessConfig: lwdConfig,
+        tomcastConfig: hasTomcastSelected
+          ? {
+              ...tomcastConfig,
+              cropPlantingDate: tomcastConfig.cropPlantingDate || undefined,
+              lastTomcastApplicationDate: tomcastConfig.lastTomcastApplicationDate || undefined,
+              initialAccumulatedDSV: parsedInitialDsv,
+            }
+          : undefined,
+        blitecastConfig: hasLateBlightSelected
+          ? {
+              vegetationStartDate: blitecastConfig.vegetationStartDate || undefined,
+              confirmedLateBlightNearby: Boolean(blitecastConfig.confirmedLateBlightNearby),
+            }
+          : undefined,
+        cultivationContext,
+        bacterialSpotConfig: hasBacterialSpotSelected
+          ? {
+              threshold: bacterialSpotConfig.threshold,
+              vegetationStartDate: bacterialSpotConfig.vegetationStartDate || undefined,
+              lastConfirmedApplicationDate:
+                bacterialSpotConfig.lastConfirmedApplicationDate || undefined,
+            }
+          : undefined,
+        heuristicThresholds: hasHeuristicDiseaseSelected ? heuristicThresholds : undefined,
+        fungicideJournal,
+        fungicideProtectionConfig,
+      },
+      {
+        forecastDays: validDays,
+        modelSettings: {
+          leafWetnessMethod: lwdConfig.method,
+          rhThreshold: lwdConfig.rhThreshold,
+          dpdWetThreshold: lwdConfig.dpdWetThreshold,
+          dpdDryThreshold: lwdConfig.dpdDryThreshold,
+          tomcastStrategy: tomcastConfig.strategy,
+          tomcastFirstThreshold: tomcastConfig.firstApplicationThreshold,
+          tomcastSubsequentThreshold: tomcastConfig.subsequentApplicationThreshold,
+          tomcastDayBoundary: tomcastConfig.dayBoundary,
+          bacterialSpotThreshold: bacterialSpotConfig.threshold,
+          confirmedLateBlightNearby: Boolean(blitecastConfig.confirmedLateBlightNearby),
+        },
+      }
+    );
   };
-  
-    const handleUseMyLocation = () => {
-        if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    setError('');
-                    const { latitude, longitude } = position.coords;
-                    const newLat = latitude.toFixed(6);
-                    const newLon = longitude.toFixed(6);
 
-                    coordsRef.current = { lat: newLat, lon: newLon };
-                    localStorage.setItem('savedLat', newLat);
-                    localStorage.setItem('savedLon', newLon);
-
-                    if (mapRef.current) {
-                        const latLng = [latitude, longitude];
-                        mapRef.current.setView(latLng, 13);
-                        if (markerRef.current) {
-                            markerRef.current.setLatLng(latLng);
-                        }
-                    }
-
-                    if (coordsDisplayRef.current) {
-                       coordsDisplayRef.current.textContent = t('mapCoordinates', { lat: latitude.toFixed(4), lon: longitude.toFixed(4) });
-                    }
-                },
-                () => {
-                    setError(t('geolocationError'));
-                }
-            );
-        }
-    };
-    
     const handleSelectAllDiseases = () => setSelectedDiseases(ALL_DISEASES);
     const handleDeselectAllDiseases = () => setSelectedDiseases([]);
 
@@ -814,28 +823,32 @@ export const InputForm: React.FC<InputFormProps> = ({
     );
 
   return (
-    <div className="bg-white/80 backdrop-blur-xl p-8 rounded-2xl shadow-xl border border-white/30">
-      <form onSubmit={handleSubmit} className="space-y-8">
-        <FormSection 
-            number={1} 
-            title={t('locationLabel')}
-            actions={
-                <button type="button" onClick={handleUseMyLocation} className="flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-3 py-1 rounded-full transition-colors whitespace-nowrap">
-                    <CrosshairIcon className="w-4 h-4" />
-                    {t('useMyLocation')}
-                </button>
-            }
-        >
-          <div
-            ref={mapContainerRef}
-            className="h-64 w-full rounded-lg z-0 shadow-inner bg-slate-200"
-          />
-          <div 
-            ref={coordsDisplayRef}
-            className="mt-2 text-sm text-slate-600 text-center"
-          >
-            {t('mapCoordinates', { lat: parseFloat(coordsRef.current.lat).toFixed(4), lon: parseFloat(coordsRef.current.lon).toFixed(4) })}
+    <div className="bg-white/80 backdrop-blur-xl p-6 sm:p-8 rounded-2xl shadow-xl border border-white/30 space-y-6">
+      {sharedContext && sharedContextLabel && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+          <div className="space-y-0.5">
+            <p className="font-bold">{sharedContextLabel}</p>
+            <p className="text-emerald-800">{t('sharedSettingsSaveNote')}</p>
           </div>
+          {onBackToShared && (
+            <button
+              type="button"
+              onClick={onBackToShared}
+              className="font-bold text-emerald-700 hover:text-emerald-950 underline whitespace-nowrap"
+            >
+              {t('sharedBackToSharedWorkspace')}
+            </button>
+          )}
+        </div>
+      )}
+      <form onSubmit={handleSubmit} className="space-y-8">
+        <FormSection number={1} title={t('locationLabel')}>
+          <CoordinateInputPanel
+            latValue={latInput}
+            lonValue={lonInput}
+            onChange={handleCoordinatesChange}
+            idPrefix="expert"
+          />
         </FormSection>
         
         <FormSection number={2} title={t('periodLabel')}>
