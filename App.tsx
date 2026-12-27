@@ -16,11 +16,14 @@ import { usePredictionEngine } from './hooks/usePredictionEngine';
 import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
 import type {
   CropGrowthStage,
+  CropProtectionFieldSyncResult,
+  CropProtectionOperationalPlan,
   DiseaseForecastConfigDoc,
   DiseaseForecastModelSettings,
   ExtendedDiseaseKey,
   FungicideApplicationEntry,
   FungicideProtectionConfig,
+  PotentialManualImportDuplicate,
   PredictionInput,
   PredictionResult,
   SavedFieldProfile,
@@ -31,6 +34,7 @@ import type {
   StandardTreatmentAnswer,
   UiMode,
 } from './types';
+import type { CropProtectionJournalSyncProps } from './components/FungicideJournalPanel';
 import { LogoIcon, MenuIcon, ChevronDownIcon } from './components/Icons';
 import { Sidebar } from './components/Sidebar';
 import { WeatherPage } from './components/pages/WeatherPage';
@@ -59,18 +63,26 @@ import {
 import {
   autoFillForecastContextFromShared,
   buildDiseaseForecastConfigId,
+  fetchOperationalPlansOnce,
   hasValidCoordinates,
   isTomatoCropType,
   loadUserScopedSharedSelection,
   saveDiseaseForecastConfig,
   saveUserScopedSharedSelection,
   subscribeDiseaseForecastConfigs,
+  subscribeOperationalPlans,
   subscribeSharedFarms,
   subscribeSharedFields,
   subscribeSharedSeasons,
   updateSharedFieldCoordinates,
   updateSharedSeasonMissingDetails,
 } from './services/harvestSharedDbService';
+import {
+  adaptCropProtectionOperationalPlansForFieldSeason,
+  detectManualImportDuplicates,
+  filterJournalForFieldAndSeason,
+  mergeSyncedCropProtectionEntries,
+} from './services/cropProtectionTreatmentAdapter';
 import { DEFAULT_LEAF_WETNESS_CONFIG } from './services/leafWetnessEngine';
 import { DEFAULT_TOMCAST_CONFIG, isTomcastDisease } from './services/tomcastEngine';
 import { DEFAULT_BACTERIAL_SPOT_CONFIG } from './services/bacterialSpotEngine';
@@ -115,7 +127,11 @@ function loadSharedJournal(): FungicideApplicationEntry[] {
     const raw = localStorage.getItem('fungicideJournal');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        // Never hydrate Crop Protection operational_plans entries from localStorage —
+        // always load them live & strictly scoped per authenticated Firebase user.
+        return parsed.filter((entry) => entry && entry.entrySource !== 'crop_protection');
+      }
     }
   } catch {
     // ignore malformed localStorage
@@ -183,6 +199,12 @@ const App: React.FC = () => {
   const [sharedFields, setSharedFields] = useState<SharedFieldPassport[]>([]);
   const [sharedSeasons, setSharedSeasons] = useState<SharedFieldSeason[]>([]);
   const [sharedConfigs, setSharedConfigs] = useState<DiseaseForecastConfigDoc[]>([]);
+  // Stage 3: Read-only Crop Protection operational_plans state (strictly owner-scoped, never mutated)
+  const [operationalPlans, setOperationalPlans] = useState<CropProtectionOperationalPlan[]>([]);
+  const [isSyncingOperationalPlans, setIsSyncingOperationalPlans] = useState<boolean>(false);
+  const [operationalSyncError, setOperationalSyncError] = useState<string | null>(null);
+  const [lastOperationalSyncAtIso, setLastOperationalSyncAtIso] = useState<string | null>(null);
+  const [dismissedDuplicatePairs, setDismissedDuplicatePairs] = useState<string[]>([]);
   const [isSharedLoading, setIsSharedLoading] = useState<boolean>(false);
   const [sharedDbError, setSharedDbError] = useState<string | null>(null);
   const [selectedFarmId, setSelectedFarmId] = useState<string>('__all__');
@@ -228,6 +250,7 @@ const App: React.FC = () => {
 
   // Modals: Quick Treatment & Full Fungicide Journal
   const [quickTreatTargetFieldId, setQuickTreatTargetFieldId] = useState<string | null>(null);
+  const [quickTreatTargetSeasonId, setQuickTreatTargetSeasonId] = useState<string | null>(null);
   const [quickTreatTargetFieldName, setQuickTreatTargetFieldName] = useState<string | undefined>(
     undefined
   );
@@ -237,6 +260,7 @@ const App: React.FC = () => {
   const [isQuickTreatOpen, setIsQuickTreatOpen] = useState(false);
   const [isJournalModalOpen, setIsJournalModalOpen] = useState(false);
   const [journalModalFieldId, setJournalModalFieldId] = useState<string | undefined>(undefined);
+  const [journalModalSeasonId, setJournalModalSeasonId] = useState<string | undefined>(undefined);
 
   useOnClickOutside(langDropdownRef, () => setLangDropdownOpen(false));
   useOnClickOutside(accountDropdownRef, () => setAccountDropdownOpen(false));
@@ -248,11 +272,17 @@ const App: React.FC = () => {
     const uid = user?.uid ?? null;
 
     if (previousUidRef.current !== uid) {
-      // Multi-user isolation: wipe all previous user state & prediction results immediately
+      // Multi-user isolation: wipe all previous user state, synced treatments & prediction results immediately
       setSharedFarms([]);
       setSharedFields([]);
       setSharedSeasons([]);
       setSharedConfigs([]);
+      setOperationalPlans([]);
+      setIsSyncingOperationalPlans(false);
+      setOperationalSyncError(null);
+      setLastOperationalSyncAtIso(null);
+      setDismissedDuplicatePairs([]);
+      setSharedJournal((prev) => prev.filter((entry) => entry.entrySource !== 'crop_protection'));
       setSharedDbError(null);
       setSelectedFarmId('__all__');
       setSelectedSeasonByField({});
@@ -342,11 +372,26 @@ const App: React.FC = () => {
       }
     );
 
+    const unsubOperationalPlans = subscribeOperationalPlans(
+      uid,
+      (plans) => {
+        setOperationalPlans(plans);
+        setOperationalSyncError(null);
+        setLastOperationalSyncAtIso(new Date().toISOString());
+      },
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setOperationalSyncError(msg);
+        console.warn('Operational plans read-only listener warning:', err);
+      }
+    );
+
     return () => {
       unsubFarms();
       unsubFields();
       unsubSeasons();
       unsubConfigs();
+      unsubOperationalPlans();
     };
   }, [authReady, user?.uid]);
 
@@ -361,14 +406,130 @@ const App: React.FC = () => {
     });
   }, [user?.uid, selectedFarmId, activeSharedTarget]);
 
-  // Persist shared journal & protection config
+  // Persist ONLY manual journal entries to localStorage — never duplicate Crop Protection
+  // operational_plans records into browser storage (strict single source of truth + multi-user safety)
   useEffect(() => {
     try {
-      localStorage.setItem('fungicideJournal', JSON.stringify(sharedJournal));
+      const manualOnly = sharedJournal.filter((entry) => entry.entrySource !== 'crop_protection');
+      localStorage.setItem('fungicideJournal', JSON.stringify(manualOnly));
     } catch {
       // ignore
     }
   }, [sharedJournal]);
+
+  // Stage 3: Adapt read-only Crop Protection operational_plans per tomato (fieldId, seasonId)
+  const syncResultsByFieldSeason = useMemo(() => {
+    const map = new Map<string, CropProtectionFieldSyncResult>();
+    if (!user?.uid) return map;
+
+    const fieldById = new Map<string, SharedFieldPassport>();
+    for (const field of sharedFields) {
+      fieldById.set(field.id, field);
+    }
+
+    const syncedAtIso = lastOperationalSyncAtIso ?? new Date().toISOString();
+    for (const season of sharedSeasons) {
+      if (!isTomatoCropType(season.cropType)) continue;
+      const field = fieldById.get(season.fieldId);
+      if (!field) continue;
+
+      const result = adaptCropProtectionOperationalPlansForFieldSeason({
+        plans: operationalPlans,
+        ownerId: user.uid,
+        field,
+        season,
+        syncedAtIso,
+      });
+      map.set(`${field.id}::${season.seasonId}`, result);
+    }
+    return map;
+  }, [user?.uid, sharedFields, sharedSeasons, operationalPlans, lastOperationalSyncAtIso]);
+
+  // Idempotently merge synced Crop Protection treatments into in-memory sharedJournal
+  // while preserving every manual entry and removing stale/cancelled/unlinked synced records.
+  useEffect(() => {
+    if (!user?.uid) return;
+    setSharedJournal((prev) => {
+      let next = prev.filter((entry) => entry.entrySource !== 'crop_protection');
+      for (const syncResult of syncResultsByFieldSeason.values()) {
+        const combined = [...syncResult.executedEntries, ...syncResult.plannedEntries];
+        if (combined.length > 0) {
+          next = mergeSyncedCropProtectionEntries(next, combined, {
+            fieldId: syncResult.fieldId,
+            seasonId: syncResult.seasonId,
+          });
+        }
+      }
+      if (
+        prev.length === next.length &&
+        JSON.stringify(prev) === JSON.stringify(next)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [user?.uid, syncResultsByFieldSeason]);
+
+  const syncedExecutedCountByFieldSeason = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const [key, res] of syncResultsByFieldSeason.entries()) {
+      counts[key] = res.executedEntries.length;
+    }
+    return counts;
+  }, [syncResultsByFieldSeason]);
+
+  const handleSyncOperationalPlansNow = useCallback(async () => {
+    if (!user?.uid) return;
+    setIsSyncingOperationalPlans(true);
+    setOperationalSyncError(null);
+    try {
+      const freshPlans = await fetchOperationalPlansOnce(user.uid);
+      setOperationalPlans(freshPlans);
+      setLastOperationalSyncAtIso(new Date().toISOString());
+    } catch (err) {
+      setOperationalSyncError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSyncingOperationalPlans(false);
+    }
+  }, [user?.uid]);
+
+  const handleConfirmDuplicateMatch = useCallback((manualEntryId: string) => {
+    setSharedJournal((prev) => prev.filter((entry) => entry.id !== manualEntryId));
+  }, []);
+
+  const handleDismissDuplicate = useCallback((pairKey: string) => {
+    setDismissedDuplicatePairs((prev) => (prev.includes(pairKey) ? prev : [...prev, pairKey]));
+  }, []);
+
+  const buildSyncPropsForScope = useCallback(
+    (fieldId?: string, seasonId?: string): CropProtectionJournalSyncProps | undefined => {
+      if (!user?.uid || !fieldId || !seasonId) return undefined;
+      const syncResult = syncResultsByFieldSeason.get(`${fieldId}::${seasonId}`);
+      return {
+        isEnabled: true,
+        isSyncing: isSyncingOperationalPlans,
+        lastSyncedAtIso: lastOperationalSyncAtIso,
+        syncError: operationalSyncError,
+        executedCount: syncResult?.executedEntries.length ?? 0,
+        plannedCount: syncResult?.plannedEntries.length ?? 0,
+        warnings: syncResult?.warnings ?? [],
+        onSyncNow: () => void handleSyncOperationalPlansNow(),
+      };
+    },
+    [
+      user?.uid,
+      syncResultsByFieldSeason,
+      isSyncingOperationalPlans,
+      lastOperationalSyncAtIso,
+      operationalSyncError,
+      handleSyncOperationalPlansNow,
+    ]
+  );
+
+  const dismissedDuplicateSet = useMemo(
+    () => new Set(dismissedDuplicatePairs),
+    [dismissedDuplicatePairs]
+  );
 
   useEffect(() => {
     try {
@@ -429,11 +590,56 @@ const App: React.FC = () => {
   const journalModalField = useMemo(() => {
     if (!journalModalFieldId) return null;
     const sf = sharedFields.find((f) => f.id === journalModalFieldId);
-    if (sf) return { name: sf.fieldName, selectedDiseases: undefined as ExtendedDiseaseKey[] | undefined };
+    if (sf) {
+      const season = journalModalSeasonId
+        ? sharedSeasons.find((s) => s.seasonId === journalModalSeasonId)
+        : undefined;
+      const config = season
+        ? sharedConfigs.find(
+            (c) => c.configId === buildDiseaseForecastConfigId(sf.id, season.seasonId)
+          )
+        : undefined;
+      return {
+        name: season ? `${sf.fieldName} (${season.year})` : sf.fieldName,
+        selectedDiseases: config?.selectedDiseases,
+      };
+    }
     const lf = savedFields.find((f) => f.id === journalModalFieldId);
     if (lf) return { name: lf.name, selectedDiseases: lf.selectedDiseases };
     return null;
-  }, [sharedFields, savedFields, journalModalFieldId]);
+  }, [sharedFields, sharedSeasons, sharedConfigs, savedFields, journalModalFieldId, journalModalSeasonId]);
+
+  const journalModalSyncProps = useMemo(
+    () => buildSyncPropsForScope(journalModalFieldId, journalModalSeasonId),
+    [buildSyncPropsForScope, journalModalFieldId, journalModalSeasonId]
+  );
+
+  const journalModalDuplicates = useMemo<PotentialManualImportDuplicate[]>(() => {
+    if (!journalModalFieldId) return [];
+    const scoped = filterJournalForFieldAndSeason(
+      sharedJournal,
+      journalModalFieldId,
+      journalModalSeasonId,
+      { includeLegacyUnscoped: !journalModalSeasonId }
+    );
+    return detectManualImportDuplicates(scoped, dismissedDuplicateSet);
+  }, [sharedJournal, journalModalFieldId, journalModalSeasonId, dismissedDuplicateSet]);
+
+  const activeSharedSyncProps = useMemo(
+    () => buildSyncPropsForScope(activeSharedField?.id, activeSharedSeason?.seasonId),
+    [buildSyncPropsForScope, activeSharedField?.id, activeSharedSeason?.seasonId]
+  );
+
+  const activeSharedDuplicates = useMemo<PotentialManualImportDuplicate[]>(() => {
+    if (!activeSharedField || !activeSharedSeason) return [];
+    const scoped = filterJournalForFieldAndSeason(
+      sharedJournal,
+      activeSharedField.id,
+      activeSharedSeason.seasonId,
+      { includeLegacyUnscoped: false }
+    );
+    return detectManualImportDuplicates(scoped, dismissedDuplicateSet);
+  }, [sharedJournal, activeSharedField, activeSharedSeason, dismissedDuplicateSet]);
 
   const handleUiModeChange = useCallback(
     (nextMode: UiMode) => {
@@ -595,9 +801,11 @@ const App: React.FC = () => {
       const hasBacterialSpot = selectedDiseases.includes('Xanthomonas campestris');
       const ms = autoFill.modelSettings;
 
-      const scopedJournal = filterFungicideJournalForField(
+      const scopedJournal = filterJournalForFieldAndSeason(
         overrides?.journalOverride ?? sharedJournal,
-        field.id
+        field.id,
+        season.seasonId,
+        { includeLegacyUnscoped: false }
       );
 
       setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
@@ -769,13 +977,29 @@ const App: React.FC = () => {
         };
         setLastTreatmentAnswer(wizardData.treatmentAnswer);
 
+        const scopedSharedJournal = filterJournalForFieldAndSeason(
+          sharedJournal,
+          activeSharedField.id,
+          activeSharedSeason.seasonId,
+          { includeLegacyUnscoped: false }
+        );
         const { predictionInput, createdQuickEntry } = buildStandardPredictionInput({
           data: dataWithId,
-          journal: sharedJournal,
+          journal: scopedSharedJournal,
         });
 
         if (createdQuickEntry) {
-          setSharedJournal((prev) => [...prev, createdQuickEntry]);
+          const stampedQuickEntry: FungicideApplicationEntry = {
+            ...createdQuickEntry,
+            seasonId: activeSharedSeason.seasonId,
+            farmId: activeSharedField.farmId,
+            entrySource: 'manual',
+          };
+          setSharedJournal((prev) => [...prev, stampedQuickEntry]);
+          predictionInput.fungicideJournal = [
+            ...(predictionInput.fungicideJournal ?? []).filter((e) => e.id !== createdQuickEntry.id),
+            stampedQuickEntry,
+          ];
         }
 
         await handleGenerate(predictionInput, {
@@ -902,6 +1126,7 @@ const App: React.FC = () => {
   const handleOpenQuickTreatmentLocal = (profile?: SavedFieldProfile | null) => {
     const target = profile ?? activeFieldProfile;
     setQuickTreatTargetFieldId(target?.id ?? activeSharedField?.id ?? activeFieldId ?? null);
+    setQuickTreatTargetSeasonId(activeSharedSeason?.seasonId ?? null);
     setQuickTreatTargetFieldName(target?.name ?? activeSharedField?.fieldName);
     setQuickTreatTargetDiseases(
       target?.selectedDiseases ?? activeSharedAutoFill?.selectedDiseases
@@ -922,6 +1147,7 @@ const App: React.FC = () => {
       setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
     }
     setQuickTreatTargetFieldId(field.id);
+    setQuickTreatTargetSeasonId(season?.seasonId ?? null);
     setQuickTreatTargetFieldName(field.fieldName);
     setQuickTreatTargetDiseases(config?.selectedDiseases);
     setIsQuickTreatOpen(true);
@@ -932,12 +1158,18 @@ const App: React.FC = () => {
     shouldRefresh: boolean
   ) => {
     const targetId = quickTreatTargetFieldId ?? activeSharedField?.id ?? activeFieldId ?? undefined;
-    const entry = createQuickTreatmentJournalEntry({
+    const targetSeasonId = quickTreatTargetSeasonId ?? activeSharedSeason?.seasonId ?? undefined;
+    const baseEntry = createQuickTreatmentJournalEntry({
       fieldId: targetId,
       applicationDate: payload.date,
       productName: payload.productName,
       targetDiseases: payload.targetDiseases,
     });
+    const entry: FungicideApplicationEntry = {
+      ...baseEntry,
+      seasonId: targetSeasonId,
+      entrySource: 'manual',
+    };
     const nextJournal = [...sharedJournal, entry];
     setSharedJournal(nextJournal);
     setLastTreatmentAnswer('treated');
@@ -985,10 +1217,24 @@ const App: React.FC = () => {
     }
   };
 
-  const handleOpenJournalModal = (fieldIdOverride?: string) => {
-    setJournalModalFieldId(
-      fieldIdOverride ?? activeSharedField?.id ?? activeFieldId ?? undefined
-    );
+  const handleOpenJournalModal = (fieldIdOverride?: string, seasonIdOverride?: string) => {
+    const resolvedFieldId =
+      fieldIdOverride ?? activeSharedField?.id ?? activeFieldId ?? undefined;
+    let resolvedSeasonId = seasonIdOverride;
+    if (!resolvedSeasonId && resolvedFieldId) {
+      if (activeSharedField?.id === resolvedFieldId && activeSharedSeason) {
+        resolvedSeasonId = activeSharedSeason.seasonId;
+      } else if (selectedSeasonByField[resolvedFieldId]) {
+        resolvedSeasonId = selectedSeasonByField[resolvedFieldId];
+      } else {
+        const fieldSeasons = sharedSeasons.filter((s) => s.fieldId === resolvedFieldId);
+        const preferred =
+          fieldSeasons.find((s) => isTomatoCropType(s.cropType)) ?? fieldSeasons[0];
+        resolvedSeasonId = preferred?.seasonId;
+      }
+    }
+    setJournalModalFieldId(resolvedFieldId);
+    setJournalModalSeasonId(resolvedSeasonId);
     setIsJournalModalOpen(true);
   };
 
@@ -1012,14 +1258,26 @@ const App: React.FC = () => {
     }
   };
 
-  const activeFieldJournalCount = useMemo(
-    () =>
-      filterFungicideJournalForField(
+  const activeFieldJournalCount = useMemo(() => {
+    if (activeSharedField && activeSharedSeason) {
+      return filterJournalForFieldAndSeason(
         sharedJournal,
-        activeSharedField?.id ?? activeFieldId ?? wizardInitialData.fieldId
-      ).length,
-    [sharedJournal, activeSharedField?.id, activeFieldId, wizardInitialData.fieldId]
-  );
+        activeSharedField.id,
+        activeSharedSeason.seasonId,
+        { includeLegacyUnscoped: false }
+      ).length;
+    }
+    return filterFungicideJournalForField(
+      sharedJournal,
+      activeSharedField?.id ?? activeFieldId ?? wizardInitialData.fieldId
+    ).length;
+  }, [
+    sharedJournal,
+    activeSharedField,
+    activeSharedSeason,
+    activeFieldId,
+    wizardInitialData.fieldId,
+  ]);
 
   const renderFormOrWizard = () => {
     if (uiMode === 'expert') {
@@ -1035,6 +1293,10 @@ const App: React.FC = () => {
             onBackToShared={() => handleNavigate('fields')}
             externalJournal={sharedJournal}
             onExternalJournalChange={setSharedJournal}
+            cropProtectionSync={activeSharedSyncProps}
+            potentialDuplicates={activeSharedDuplicates}
+            onConfirmDuplicateMatch={handleConfirmDuplicateMatch}
+            onDismissDuplicate={handleDismissDuplicate}
           />
         </div>
       );
@@ -1084,6 +1346,7 @@ const App: React.FC = () => {
           isForecastLoading={isLoading}
           dbError={sharedDbError}
           localFieldsCount={savedFields.length}
+          syncedExecutedCountByFieldSeason={syncedExecutedCountByFieldSeason}
           onSelectFarm={setSelectedFarmId}
           onSelectSeasonForField={(fieldId, seasonId) =>
             setSelectedSeasonByField((prev) => ({ ...prev, [fieldId]: seasonId }))
@@ -1091,6 +1354,9 @@ const App: React.FC = () => {
           onRunForecast={(field, season) => void runForecastForSharedFieldSeason(field, season)}
           onConfigureForecast={handleConfigureSharedField}
           onLogTreatment={handleOpenQuickTreatmentShared}
+          onOpenFieldJournal={(field, season) =>
+            handleOpenJournalModal(field.id, season?.seasonId)
+          }
           onOpenMigrationModal={() => setIsMigrationModalOpen(true)}
           onStartOneTimeForecast={handleStartOneTimeForecast}
           onOpenDetailedJournal={() => handleOpenJournalModal()}
@@ -1523,19 +1789,29 @@ const App: React.FC = () => {
         selectedDiseases={quickTreatTargetDiseases}
         onClose={() => setIsQuickTreatOpen(false)}
         onSave={handleSaveQuickTreatment}
-        onOpenFullJournal={() => handleOpenJournalModal(quickTreatTargetFieldId ?? undefined)}
+        onOpenFullJournal={() =>
+          handleOpenJournalModal(
+            quickTreatTargetFieldId ?? undefined,
+            quickTreatTargetSeasonId ?? undefined
+          )
+        }
       />
 
       {/* Separate Detailed Fungicide Journal Modal */}
       <FungicideJournalModal
         isOpen={isJournalModalOpen}
         fieldId={journalModalFieldId}
+        seasonId={journalModalSeasonId}
         fieldName={journalModalField?.name}
         allJournalEntries={sharedJournal}
         onChangeAllJournalEntries={setSharedJournal}
         config={sharedProtectionConfig}
         onChangeConfig={setSharedProtectionConfig}
         selectedDiseases={journalModalField?.selectedDiseases}
+        cropProtectionSync={journalModalSyncProps}
+        potentialDuplicates={journalModalDuplicates}
+        onConfirmDuplicateMatch={handleConfirmDuplicateMatch}
+        onDismissDuplicate={handleDismissDuplicate}
         onClose={() => setIsJournalModalOpen(false)}
       />
 

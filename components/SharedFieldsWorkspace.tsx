@@ -31,11 +31,13 @@ interface SharedFieldsWorkspaceProps {
   isForecastLoading: boolean;
   dbError: string | null;
   localFieldsCount: number;
+  syncedExecutedCountByFieldSeason?: Record<string, number>;
   onSelectFarm: (farmId: string) => void;
   onSelectSeasonForField: (fieldId: string, seasonId: string) => void;
   onRunForecast: (field: SharedFieldPassport, season: SharedFieldSeason) => void;
   onConfigureForecast: (field: SharedFieldPassport, season: SharedFieldSeason) => void;
   onLogTreatment: (field: SharedFieldPassport, season?: SharedFieldSeason) => void;
+  onOpenFieldJournal?: (field: SharedFieldPassport, season?: SharedFieldSeason) => void;
   onOpenMigrationModal: () => void;
   onStartOneTimeForecast: () => void;
   onOpenDetailedJournal: () => void;
@@ -100,11 +102,13 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   isForecastLoading,
   dbError,
   localFieldsCount,
+  syncedExecutedCountByFieldSeason,
   onSelectFarm,
   onSelectSeasonForField,
   onRunForecast,
   onConfigureForecast,
   onLogTreatment,
+  onOpenFieldJournal,
   onOpenMigrationModal,
   onStartOneTimeForecast,
   onOpenDetailedJournal,
@@ -332,6 +336,10 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
             const isTomato = activeSeason ? isTomatoCropType(activeSeason.cropType) : false;
             const summary = activeConfig?.lastForecastSummary ?? null;
             const riskVisual = summary ? getRiskVisuals(summary.overallRiskLevel, t) : null;
+            const syncedExecutedCount =
+              activeSeason && isTomato
+                ? syncedExecutedCountByFieldSeason?.[`${field.id}::${activeSeason.seasonId}`] ?? 0
+                : 0;
             const cultivationLabel =
               field.cultivationType === 'greenhouse'
                 ? t('wizardGreenhouseTitle')
@@ -436,6 +444,24 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
                     </div>
                   )}
 
+                  {/* Crop Protection Synced Actual Treatments Strip */}
+                  {activeSeason && isTomato && syncedExecutedCount > 0 && (
+                    <div className="px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-emerald-900 tabular-nums">
+                        {t('cpWorkspaceSyncedBadge', { count: syncedExecutedCount })}
+                      </span>
+                      {onOpenFieldJournal && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenFieldJournal(field, activeSeason)}
+                          className="font-bold text-emerald-800 hover:text-emerald-950 underline whitespace-nowrap"
+                        >
+                          {t('cpWorkspaceJournalBtn')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {/* Auto-filled Field & Season Facts (honest: never fabricated) */}
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 pt-1 text-xs">
                     <div>
@@ -515,6 +541,16 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
                       {t('sharedConfigureForecastBtn')}
                     </button>
                   </div>
+
+                  {onOpenFieldJournal && activeSeason && isTomato && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenFieldJournal(field, activeSeason)}
+                      className="w-full px-3 py-2 min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs transition-colors"
+                    >
+                      {t('cpWorkspaceJournalBtn')}
+                    </button>
+                  )}
                 </div>
               </article>
             );

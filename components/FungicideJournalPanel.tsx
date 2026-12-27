@@ -1,15 +1,30 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { format, parseISO } from 'date-fns';
 import type {
+  CropProtectionSyncWarning,
   ExtendedDiseaseKey,
   FungicideApplicationEntry,
   FungicideApplicationStatus,
   FungicideEvaluationMode,
   FungicideMobility,
   FungicideProtectionConfig,
+  PotentialManualImportDuplicate,
 } from '../types';
 import { formatCalendarDateDDMMYYYY } from '../services/timezoneUtils';
-import { ChevronDownIcon } from './Icons';
+import { CROP_PROTECTION_APP_URL } from '../firebase';
+import { ChevronDownIcon, RestartIcon } from './Icons';
+
+export interface CropProtectionJournalSyncProps {
+  isEnabled: boolean;
+  isSyncing: boolean;
+  lastSyncedAtIso: string | null;
+  syncError: string | null;
+  executedCount: number;
+  plannedCount: number;
+  warnings: CropProtectionSyncWarning[];
+  onSyncNow: () => void;
+}
 
 interface FungicideJournalPanelProps {
   journal: FungicideApplicationEntry[];
@@ -21,6 +36,10 @@ interface FungicideJournalPanelProps {
   diseaseKeyMap: Record<string, string>;
   defaultDate: string;
   migratedNotice?: boolean;
+  cropProtectionSync?: CropProtectionJournalSyncProps;
+  potentialDuplicates?: PotentialManualImportDuplicate[];
+  onConfirmDuplicateMatch?: (manualEntryId: string, importedEntryId: string) => void;
+  onDismissDuplicate?: (pairKey: string) => void;
 }
 
 const MOBILITY_OPTIONS: FungicideMobility[] = [
@@ -56,6 +75,10 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
   diseaseKeyMap,
   defaultDate,
   migratedNotice,
+  cropProtectionSync,
+  potentialDuplicates,
+  onConfirmDuplicateMatch,
+  onDismissDuplicate,
 }) => {
   const { t } = useTranslation();
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -110,6 +133,7 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
   };
 
   const openEditForm = (entry: FungicideApplicationEntry) => {
+    if (entry.entrySource === 'crop_protection') return;
     setEditingId(entry.id);
     setDraftDate(entry.applicationDate);
     setDraftTime(entry.applicationTime ?? '');
@@ -194,6 +218,7 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
         .filter(Boolean),
       status: draftStatus,
       parameterSource: 'manual_label',
+      entrySource: 'manual',
       notes: draftNotes.trim() || undefined,
       experimentalHalfLifeDays: parseOptionalPositiveNumber(draftHalfLife),
       experimentalR50Mm: parseOptionalPositiveNumber(draftR50),
@@ -210,6 +235,8 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
   };
 
   const handleDeleteEntry = (id: string) => {
+    const target = journal.find((e) => e.id === id);
+    if (target?.entrySource === 'crop_protection') return;
     onChangeJournal(journal.filter((e) => e.id !== id));
     if (editingId === id) {
       resetDraft();
@@ -218,6 +245,8 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
   };
 
   const handleToggleStatus = (id: string) => {
+    const target = journal.find((e) => e.id === id);
+    if (target?.entrySource === 'crop_protection') return;
     onChangeJournal(
       journal.map((e) =>
         e.id === id ? { ...e, status: e.status === 'executed' ? 'planned' : 'executed' } : e
@@ -244,6 +273,32 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
     b.applicationDate.localeCompare(a.applicationDate)
   );
 
+  // Separate Crop Protection future planned treatments so they are clearly distinguished
+  // from executed treatments and manual journal entries
+  const primaryJournalEntries = sortedJournal.filter(
+    (entry) => !(entry.entrySource === 'crop_protection' && entry.status === 'planned')
+  );
+  const cropProtectionPlannedEntries = sortedJournal.filter(
+    (entry) => entry.entrySource === 'crop_protection' && entry.status === 'planned'
+  );
+
+  const formatSyncTime = (iso: string | null): string => {
+    if (!iso) return '';
+    try {
+      return format(parseISO(iso), 'dd.MM.yyyy HH:mm');
+    } catch {
+      return iso.slice(0, 16).replace('T', ' ');
+    }
+  };
+
+  const formatWarningText = (w: CropProtectionSyncWarning): string =>
+    t(`cpWarn_${w.code}`, {
+      num: w.treatmentNumber ?? '—',
+      product: w.productName || '—',
+      date: w.actualDate ? formatCalendarDateDDMMYYYY(w.actualDate) : '—',
+      detail: w.detail || '—',
+    });
+
   return (
     <div className="p-4 bg-teal-50/40 rounded-xl border border-teal-200/80 space-y-4">
       {/* Header */}
@@ -261,6 +316,138 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
         </button>
       </div>
 
+      {/* Crop Protection Read-Only Sync Strip */}
+      {cropProtectionSync?.isEnabled && (
+        <div className="p-3.5 rounded-xl bg-white border border-emerald-200/90 shadow-2xs space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-emerald-950">{t('cpSyncPanelTitle')}</p>
+              <p className="text-[11px] text-slate-600">{t('cpSyncPanelSubtitle')}</p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-500">
+                <span>
+                  {cropProtectionSync.lastSyncedAtIso
+                    ? t('cpSyncLastUpdated', {
+                        time: formatSyncTime(cropProtectionSync.lastSyncedAtIso),
+                      })
+                    : t('cpSyncNeverUpdated')}
+                </span>
+                <span>•</span>
+                <span className="font-semibold text-emerald-800">
+                  {t('cpSyncStatusSummary', {
+                    executed: cropProtectionSync.executedCount,
+                    planned: cropProtectionSync.plannedCount,
+                  })}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={cropProtectionSync.isSyncing}
+                onClick={cropProtectionSync.onSyncNow}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs font-bold transition-colors"
+              >
+                <RestartIcon
+                  className={`w-3.5 h-3.5 ${cropProtectionSync.isSyncing ? 'animate-spin' : ''}`}
+                />
+                {cropProtectionSync.isSyncing ? t('cpSyncingButton') : t('cpSyncButton')}
+              </button>
+              <a
+                href={CROP_PROTECTION_APP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              >
+                {t('cpSyncEditInCropProtection')} ↗
+              </a>
+            </div>
+          </div>
+
+          {cropProtectionSync.syncError && (
+            <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+              {t('cpSyncErrorPrefix')}: {cropProtectionSync.syncError}
+            </p>
+          )}
+
+          {cropProtectionSync.warnings.length > 0 && (
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1">
+              <p className="text-[11px] font-bold text-amber-950">
+                {t('cpWarningsTitle', { count: cropProtectionSync.warnings.length })}
+              </p>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-amber-900">
+                {cropProtectionSync.warnings.map((w, idx) => (
+                  <li key={`${w.code}-${w.operationalPlanId}-${w.operationalId ?? idx}-${idx}`}>
+                    {formatWarningText(w)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Manual vs Imported Potential Duplicates Confirmation */}
+      {potentialDuplicates && potentialDuplicates.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 space-y-2.5">
+          <div>
+            <p className="text-xs font-bold text-amber-950">
+              {t('cpDupTitle', { count: potentialDuplicates.length })}
+            </p>
+            <p className="text-[11px] text-amber-900 mt-0.5">{t('cpDupDesc')}</p>
+          </div>
+          <div className="space-y-2">
+            {potentialDuplicates.map((dup) => (
+              <div
+                key={dup.pairKey}
+                className="p-2.5 rounded-lg bg-white border border-amber-200 flex flex-col gap-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="text-slate-800">
+                      <span className="font-semibold text-slate-600">{t('cpSourceManual')}:</span>{' '}
+                      {formatCalendarDateDDMMYYYY(dup.manualEntry.applicationDate)} ·{' '}
+                      <strong>{dup.manualEntry.productName || '—'}</strong>
+                    </p>
+                    <p className="text-emerald-900">
+                      <span className="font-semibold text-emerald-700">
+                        {t('cpSourceCropProtection')}:
+                      </span>{' '}
+                      {formatCalendarDateDDMMYYYY(dup.importedEntry.applicationDate)} ·{' '}
+                      <strong>{dup.importedEntry.productName || '—'}</strong>
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">
+                    {t(`cpDupReason_${dup.matchReason}`)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onConfirmDuplicateMatch && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onConfirmDuplicateMatch(dup.manualEntry.id, dup.importedEntry.id)
+                      }
+                      className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition-colors"
+                    >
+                      {t('cpDupConfirmMatchBtn')}
+                    </button>
+                  )}
+                  {onDismissDuplicate && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissDuplicate(dup.pairKey)}
+                      className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold transition-colors"
+                    >
+                      {t('cpDupKeepBothBtn')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Migrated legacy date notice */}
       {migratedNotice && (
         <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
@@ -268,10 +455,12 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
         </p>
       )}
 
-      {/* Harvest Consulting future integration note */}
-      <p className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-lg px-3 py-2">
-        {t('journalHarvestConsultingNote')}
-      </p>
+      {/* Harvest Consulting note (only shown when sync bar is not active) */}
+      {!cropProtectionSync?.isEnabled && (
+        <p className="text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-lg px-3 py-2">
+          {t('journalHarvestConsultingNote')}
+        </p>
+      )}
 
       {/* Evaluation Mode Toggle: Basic vs Experimental */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -615,82 +804,195 @@ export const FungicideJournalPanel: React.FC<FungicideJournalPanelProps> = ({
         </div>
       )}
 
-      {/* Existing Journal Entries List */}
-      {sortedJournal.length === 0 ? (
+      {/* Existing Journal Entries List (Executed & Manual) */}
+      {primaryJournalEntries.length === 0 ? (
         <p className="text-xs text-slate-500 italic">{t('journalEmptyState')}</p>
       ) : (
         <div className="space-y-2">
-          {sortedJournal.map((entry) => (
-            <div
-              key={entry.id}
-              className="p-3 rounded-lg bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-            >
-              <div className="space-y-0.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-bold text-slate-900">
-                    {formatCalendarDateDDMMYYYY(entry.applicationDate)}
-                    {entry.applicationTime ? ` ${entry.applicationTime}` : ''}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                      entry.status === 'executed'
-                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                        : 'bg-indigo-100 text-indigo-900 border-indigo-300'
-                    }`}
-                  >
-                    {entry.status === 'executed'
-                      ? t('journalStatusExecuted')
-                      : t('journalStatusPlanned')}
-                  </span>
-                  {entry.productName && (
-                    <span className="font-semibold text-teal-900">{entry.productName}</span>
-                  )}
-                  {entry.fracGroups.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
-                      FRAC: {entry.fracGroups.join(', ')}
+          {primaryJournalEntries.map((entry) => {
+            const isImported = entry.entrySource === 'crop_protection';
+            return (
+              <div
+                key={entry.id}
+                className={`p-3 rounded-lg bg-white border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                  isImported ? 'border-emerald-200' : 'border-slate-200'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-900">
+                      {formatCalendarDateDDMMYYYY(entry.applicationDate)}
+                      {entry.applicationTime ? ` ${entry.applicationTime}` : ''}
                     </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        isImported
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {isImported ? t('cpSourceCropProtection') : t('cpSourceManual')}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        entry.status === 'executed'
+                          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                          : 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                      }`}
+                    >
+                      {entry.sourceOperationalStatus === 'executed_modified'
+                        ? t('cpStatusExecutedModified')
+                        : entry.status === 'executed'
+                        ? t('journalStatusExecuted')
+                        : t('journalStatusPlanned')}
+                    </span>
+                    {entry.tankMixSize && entry.tankMixSize > 1 && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold">
+                        {t('cpTankMixBadge', { count: entry.tankMixSize })}
+                      </span>
+                    )}
+                    {entry.isInterimTreatment && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                        {t('cpInterimBadge')}
+                      </span>
+                    )}
+                    {entry.productName && (
+                      <span className="font-semibold text-teal-900">{entry.productName}</span>
+                    )}
+                    {entry.applicationRate && (
+                      <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 text-[10px] font-medium">
+                        {t('cpRateLabel')}: {entry.applicationRate}
+                      </span>
+                    )}
+                    {entry.fracGroups.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                        FRAC: {entry.fracGroups.join(', ')}
+                      </span>
+                    )}
+                  </div>
+                  {entry.activeIngredients.length > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      {entry.activeIngredients.join(' + ')}
+                    </p>
+                  )}
+                  <p className="text-slate-600">
+                    {entry.targetDiseases.length > 0
+                      ? entry.targetDiseases.map((d) => t(diseaseKeyMap[d] || d)).join(' • ')
+                      : t('protectionDurationUnknownShort')}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {t(`fungicideMobility_${entry.mobility}`)}
+                    {entry.expectedProtectionDays !== null
+                      ? ` • ${entry.expectedProtectionDays} ${t('blitecastDaysUnit')}`
+                      : ` • ${t('protectionDurationUnknownShort')}`}
+                    {entry.rainfastnessHours !== null
+                      ? ` • ${t('journalRainfastShort')}: ${entry.rainfastnessHours}${t('hoursShort')}`
+                      : ''}
+                    {entry.minRetreatmentIntervalDays !== null
+                      ? ` • ${t('cpMinIntervalShort')}: ${entry.minRetreatmentIntervalDays} ${t('blitecastDaysUnit')}`
+                      : ''}
+                    {entry.preHarvestIntervalDays !== null
+                      ? ` • ${t('cpPhiShort')}: ${entry.preHarvestIntervalDays} ${t('blitecastDaysUnit')}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {isImported ? (
+                    <a
+                      href={CROP_PROTECTION_APP_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={t('cpSyncImportedReadOnlyHint')!}
+                      className="px-2.5 py-1 rounded border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 whitespace-nowrap"
+                    >
+                      {t('cpSyncEditInCropProtection')} ↗
+                    </a>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(entry.id)}
+                        className="px-2 py-1 rounded border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+                      >
+                        {entry.status === 'executed'
+                          ? t('journalMarkPlanned')
+                          : t('journalMarkExecuted')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(entry)}
+                        className="px-2 py-1 rounded border border-teal-300 hover:bg-teal-50 text-[11px] font-semibold text-teal-800"
+                      >
+                        {t('journalEditButton')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteEntry(entry.id)}
+                        className="px-2 py-1 rounded border border-red-200 hover:bg-red-50 text-[11px] font-semibold text-red-700"
+                      >
+                        {t('journalDeleteButton')}
+                      </button>
+                    </>
                   )}
                 </div>
-                <p className="text-slate-600">
-                  {entry.targetDiseases.map((d) => t(diseaseKeyMap[d] || d)).join(' • ')}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {t(`fungicideMobility_${entry.mobility}`)}
-                  {entry.expectedProtectionDays !== null
-                    ? ` • ${entry.expectedProtectionDays} ${t('blitecastDaysUnit')}`
-                    : ` • ${t('protectionDurationUnknownShort')}`}
-                  {entry.rainfastnessHours !== null
-                    ? ` • ${t('journalRainfastShort')}: ${entry.rainfastnessHours}${t('hoursShort')}`
-                    : ''}
-                </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleToggleStatus(entry.id)}
-                  className="px-2 py-1 rounded border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700"
+            );
+          })}
+        </div>
+      )}
+
+      {/* Separate Future Planned Treatments from Crop Protection (Reference Only — Does Not Affect Current Protection) */}
+      {cropProtectionPlannedEntries.length > 0 && (
+        <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/80 space-y-2">
+          <div>
+            <h5 className="text-xs font-bold text-indigo-950">
+              {t('cpFuturePlanSectionTitle', { count: cropProtectionPlannedEntries.length })}
+            </h5>
+            <p className="text-[11px] text-indigo-800">{t('cpFuturePlanDisclaimer')}</p>
+          </div>
+          <div className="space-y-1.5">
+            {cropProtectionPlannedEntries.map((entry) => (
+              <div
+                key={entry.id}
+                className="p-2.5 rounded-lg bg-white/90 border border-indigo-100 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-bold text-slate-900">
+                      {formatCalendarDateDDMMYYYY(entry.applicationDate)}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      {t('cpSourceCropProtection')}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-200">
+                      {entry.sourceOperationalStatus === 'planned_modified'
+                        ? t('cpStatusPlannedModified')
+                        : t('journalStatusPlanned')}
+                    </span>
+                    {entry.productName && (
+                      <span className="font-semibold text-slate-900">{entry.productName}</span>
+                    )}
+                    {entry.applicationRate && (
+                      <span className="text-[10px] text-slate-600">({entry.applicationRate})</span>
+                    )}
+                  </div>
+                  {entry.targetDiseases.length > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      {entry.targetDiseases.map((d) => t(diseaseKeyMap[d] || d)).join(' • ')}
+                    </p>
+                  )}
+                </div>
+                <a
+                  href={CROP_PROTECTION_APP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-semibold text-indigo-700 hover:underline whitespace-nowrap"
                 >
-                  {entry.status === 'executed'
-                    ? t('journalMarkPlanned')
-                    : t('journalMarkExecuted')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditForm(entry)}
-                  className="px-2 py-1 rounded border border-teal-300 hover:bg-teal-50 text-[11px] font-semibold text-teal-800"
-                >
-                  {t('journalEditButton')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteEntry(entry.id)}
-                  className="px-2 py-1 rounded border border-red-200 hover:bg-red-50 text-[11px] font-semibold text-red-700"
-                >
-                  {t('journalDeleteButton')}
-                </button>
+                  {t('cpSyncEditInCropProtection')} ↗
+                </a>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 

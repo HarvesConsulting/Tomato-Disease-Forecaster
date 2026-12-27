@@ -677,9 +677,15 @@ export interface FungicideApplicationEntry {
   id: string;
   /** Optional field identifier for strict multi-field isolation (legacy entries without fieldId are migrated safely). */
   fieldId?: string;
+  /** Optional season identifier for strict multi-season isolation within the same field. */
+  seasonId?: string;
+  /** Optional farm identifier from Harvest Consulting shared DB. */
+  farmId?: string;
   applicationDate: string; // 'YYYY-MM-DD' in field local timezone
   applicationTime?: string | null; // Optional 'HH:mm' in field local timezone
   productName: string;
+  /** Optional label/applied rate string from Crop Protection or manual entry (e.g., '2.5 кг/га', '0.6 л/га'). */
+  applicationRate?: string | null;
   activeIngredients: string[];
   targetDiseases: ExtendedDiseaseKey[];
   mobility: FungicideMobility;
@@ -691,6 +697,19 @@ export interface FungicideApplicationEntry {
   fracGroups: string[];
   status: FungicideApplicationStatus;
   parameterSource: FungicideParameterSource;
+  /** Origin of this journal entry: manually entered in Disease Forecaster or read-only synced from Crop Protection. */
+  entrySource?: 'manual' | 'crop_protection';
+  /** Read-only provenance identifiers for entries synced from Crop Protection `operational_plans`. */
+  sourceOperationalPlanId?: string;
+  sourceOperationalId?: string;
+  sourceTreatmentNumber?: number;
+  sourceOperationalStatus?: CropProtectionOperationalStatus;
+  /** Shared identifier grouping multiple fungicides applied together in a single tank mix. */
+  tankMixGroupId?: string;
+  tankMixSize?: number;
+  isInterimTreatment?: boolean;
+  /** Optional ISO timestamp when this entry was last synced from Crop Protection. */
+  syncedAtIso?: string;
   notes?: string;
   /**
    * Optional experimental parameters — strictly user/catalog supplied, never fabricated.
@@ -1650,4 +1669,147 @@ export interface AutoFilledForecastContext {
   missingRequired: ('coordinates' | 'tomato_season')[];
   missingRecommended: ('plantingDate' | 'cropStage' | 'irrigationType')[];
 }
+
+// ============================================================================
+// Stage 3: Read-Only Crop Protection Operational Plans Integration
+// ============================================================================
+
+export type CropProtectionOperationalStatus =
+  | 'planned'
+  | 'planned_modified'
+  | 'executed'
+  | 'executed_modified';
+
+export type CropProtectionRotDiseaseKey =
+  | 'alternaria'
+  | 'grayMold'
+  | 'anthracnose'
+  | 'septoria'
+  | 'stemphylium'
+  | 'fusarium'
+  | 'powderyMildew'
+  | 'whiteMold'
+  | 'phoma'
+  | 'cladosporium';
+
+export type CropProtectionRotDetails = Partial<Record<CropProtectionRotDiseaseKey, boolean>>;
+
+export interface CropProtectionProduct {
+  type?: 'fungicide' | 'insecticide' | 'herbicide' | string;
+  productName: string;
+  manufacturer?: string;
+  formulation?: string;
+  activeIngredient?: string;
+  activeIngredientEN?: string;
+  fracCode?: string;
+  resistanceCode?: string;
+  category?: 1 | 2 | 3; // 1: contact, 2: systemic, 3: biological
+  systemicType?: string;
+  applicationType?: 'soil' | 'foliar';
+  rateHome?: string;
+  rateField?: string;
+  controls?: {
+    bacteriosis?: boolean;
+    phytophthora?: boolean;
+    rots?: boolean;
+    rootRots?: boolean;
+    [key: string]: unknown;
+  };
+  rotDetails?: CropProtectionRotDetails;
+}
+
+export interface CropProtectionOperationalTreatment {
+  treatmentNumber: number;
+  products?: CropProtectionProduct[];
+  uncoveredTargets?: string[];
+  interval?: number;
+  operationalId?: string;
+  baseTreatmentIndex?: number;
+  baseTreatmentNumber?: number;
+  scheduledDateOverride?: string;
+  status: CropProtectionOperationalStatus;
+  modificationNote?: string;
+  actualDate?: string;
+  actualArea?: number;
+  actualProducts?: CropProtectionProduct[];
+  executionNote?: string;
+  executedAtMs?: number;
+  isAddedOperationally?: boolean;
+  isCancelled?: boolean;
+  isInterimTreatment?: boolean;
+  interimFieldName?: string;
+  interimCropType?: string;
+  interimArea?: number;
+  interimAreaUnit?: 'соток' | 'га';
+  interimPlotType?: 'home' | 'field';
+}
+
+export interface CropProtectionOperationalPlan {
+  id: string;
+  ownerId: string;
+  farmId?: string;
+  fieldId?: string;
+  seasonId?: string;
+  basePlanId: string;
+  basePlanSnapshot?: Array<{
+    treatmentNumber: number;
+    products?: CropProtectionProduct[];
+    interval?: number;
+  }>;
+  operationalName?: string;
+  cropType: string;
+  plotType: 'home' | 'field';
+  area: number;
+  areaUnit: 'соток' | 'га';
+  sowingDate?: string;
+  harvestDateOverride?: string;
+  fieldName?: string;
+  hybridName?: string;
+  plan: CropProtectionOperationalTreatment[];
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export type CropProtectionSyncWarningCode =
+  | 'missing_actual_date'
+  | 'contradictory_actual_date'
+  | 'executed_modified_empty_actual_products'
+  | 'executed_modified_fallback_planned_products'
+  | 'interim_crop_mismatch'
+  | 'interim_field_mismatch'
+  | 'untyped_product_skipped'
+  | 'unknown_product_parameters'
+  | 'unlinked_plan_ignored';
+
+export interface CropProtectionSyncWarning {
+  code: CropProtectionSyncWarningCode;
+  operationalPlanId: string;
+  operationalId?: string;
+  treatmentNumber?: number;
+  productName?: string;
+  actualDate?: string;
+  detail?: string;
+}
+
+export interface PotentialManualImportDuplicate {
+  pairKey: string;
+  manualEntry: FungicideApplicationEntry;
+  importedEntry: FungicideApplicationEntry;
+  dayDiff: number;
+  matchReason: 'same_product' | 'shared_active_ingredient' | 'same_date_and_target';
+}
+
+export interface CropProtectionFieldSyncResult {
+  fieldId: string;
+  seasonId: string;
+  farmId?: string;
+  matchedPlanIds: string[];
+  executedEntries: FungicideApplicationEntry[];
+  plannedEntries: FungicideApplicationEntry[];
+  cancelledCount: number;
+  nonFungicideProductsSkipped: number;
+  warnings: CropProtectionSyncWarning[];
+  syncedAtIso: string;
+}
+
 

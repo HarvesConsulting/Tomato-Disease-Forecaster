@@ -12,6 +12,7 @@ import type {
   FungicideProtectionConfig,
   HeuristicThresholdsConfig,
   LeafWetnessConfig,
+  PotentialManualImportDuplicate,
   PredictionInput,
   SavedFieldProfile,
   TomcastConfig,
@@ -20,9 +21,13 @@ import type {
 import { format, addDays, parseISO, differenceInDays } from 'date-fns';
 import { SparklesIcon, ChevronDownIcon, InfoIcon, CalendarIcon } from './Icons';
 import { CalendarDatePicker } from './CalendarDatePicker';
-import { FungicideJournalPanel } from './FungicideJournalPanel';
+import {
+  FungicideJournalPanel,
+  type CropProtectionJournalSyncProps,
+} from './FungicideJournalPanel';
 import { CoordinateInputPanel } from './CoordinateInputPanel';
 import { parseCoordinatePair } from '../services/harvestSharedDbService';
+import { filterJournalForFieldAndSeason } from '../services/cropProtectionTreatmentAdapter';
 import { DEFAULT_LEAF_WETNESS_CONFIG } from '../services/leafWetnessEngine';
 import {
   DEFAULT_TOMCAST_CONFIG,
@@ -58,6 +63,10 @@ interface InputFormProps {
   onBackToShared?: () => void;
   externalJournal?: FungicideApplicationEntry[];
   onExternalJournalChange?: (entries: FungicideApplicationEntry[]) => void;
+  cropProtectionSync?: CropProtectionJournalSyncProps;
+  potentialDuplicates?: PotentialManualImportDuplicate[];
+  onConfirmDuplicateMatch?: (manualEntryId: string, importedEntryId: string) => void;
+  onDismissDuplicate?: (pairKey: string) => void;
 }
 
 const ALL_DISEASES = [
@@ -112,6 +121,10 @@ export const InputForm: React.FC<InputFormProps> = ({
   onBackToShared,
   externalJournal,
   onExternalJournalChange,
+  cropProtectionSync,
+  potentialDuplicates,
+  onConfirmDuplicateMatch,
+  onDismissDuplicate,
 }) => {
   const { t } = useTranslation();
   
@@ -389,20 +402,53 @@ export const InputForm: React.FC<InputFormProps> = ({
     }
   }, [externalJournal]);
 
-  const handleJournalChange = (next: FungicideApplicationEntry[]) => {
-    setFungicideJournal(next);
+  const scopedFungicideJournal = sharedContext
+    ? filterJournalForFieldAndSeason(
+        fungicideJournal,
+        sharedContext.fieldId,
+        sharedContext.seasonId,
+        { includeLegacyUnscoped: false }
+      )
+    : initialProfile?.id
+    ? filterJournalForFieldAndSeason(fungicideJournal, initialProfile.id, undefined, {
+        includeLegacyUnscoped: true,
+      })
+    : fungicideJournal;
+
+  const handleJournalChange = (nextScoped: FungicideApplicationEntry[]) => {
+    const scopeFieldId = sharedContext?.fieldId ?? initialProfile?.id;
+    const scopeSeasonId = sharedContext?.seasonId;
+
+    let mergedNext: FungicideApplicationEntry[];
+    if (scopeFieldId) {
+      const stamped = nextScoped.map((entry) => ({
+        ...entry,
+        fieldId: entry.fieldId ?? scopeFieldId,
+        seasonId: entry.seasonId ?? scopeSeasonId,
+        entrySource: entry.entrySource ?? 'manual',
+      }));
+      const scopedIds = new Set(scopedFungicideJournal.map((e) => e.id));
+      const untouchedOthers = fungicideJournal.filter((entry) => !scopedIds.has(entry.id));
+      mergedNext = [...untouchedOthers, ...stamped];
+    } else {
+      mergedNext = nextScoped;
+    }
+
+    setFungicideJournal(mergedNext);
     if (onExternalJournalChange) {
-      onExternalJournalChange(next);
+      onExternalJournalChange(mergedNext);
     }
   };
 
   useEffect(() => {
+    if (onExternalJournalChange) return;
     try {
-      localStorage.setItem('fungicideJournal', JSON.stringify(fungicideJournal));
+      const manualOnly = fungicideJournal.filter((e) => e.entrySource !== 'crop_protection');
+      localStorage.setItem('fungicideJournal', JSON.stringify(manualOnly));
     } catch {
       // Ignore storage quota errors
     }
-  }, [fungicideJournal]);
+  }, [fungicideJournal, onExternalJournalChange]);
 
   // Sync coordinates and crop context when an existing SavedFieldProfile is opened in Expert mode
   useEffect(() => {
@@ -783,7 +829,7 @@ export const InputForm: React.FC<InputFormProps> = ({
             }
           : undefined,
         heuristicThresholds: hasHeuristicDiseaseSelected ? heuristicThresholds : undefined,
-        fungicideJournal,
+        fungicideJournal: scopedFungicideJournal,
         fungicideProtectionConfig,
       },
       {
@@ -960,7 +1006,7 @@ export const InputForm: React.FC<InputFormProps> = ({
 
             {/* Fungicide Application Journal & Residual Protection Mode (available in both Forecast and Archive modes) */}
             <FungicideJournalPanel
-              journal={fungicideJournal}
+              journal={scopedFungicideJournal}
               onChangeJournal={handleJournalChange}
               config={fungicideProtectionConfig}
               onChangeConfig={setFungicideProtectionConfig}
@@ -969,6 +1015,10 @@ export const InputForm: React.FC<InputFormProps> = ({
               diseaseKeyMap={diseaseKeyMap}
               defaultDate={plantingDate}
               migratedNotice={legacyMigratedNotice}
+              cropProtectionSync={cropProtectionSync}
+              potentialDuplicates={potentialDuplicates}
+              onConfirmDuplicateMatch={onConfirmDuplicateMatch}
+              onDismissDuplicate={onDismissDuplicate}
             />
         </FormSection>
 

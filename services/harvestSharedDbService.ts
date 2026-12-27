@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -15,6 +16,8 @@ import type {
   AutoFilledForecastContext,
   BacterialSpotThresholdPreset,
   CropGrowthStage,
+  CropProtectionOperationalPlan,
+  CropProtectionOperationalTreatment,
   CultivationType,
   DiseaseForecastConfigDoc,
   DiseaseForecastModelSettings,
@@ -32,6 +35,7 @@ export const FARM_PROFILES_COLLECTION = 'farm_profiles';
 export const FIELDS_COLLECTION = 'fields';
 export const FIELD_SEASONS_COLLECTION = 'field_seasons';
 export const DISEASE_FORECAST_CONFIGS_COLLECTION = 'disease_forecast_configs';
+export const OPERATIONAL_PLANS_COLLECTION = 'operational_plans';
 
 export const USER_SCOPED_SELECTION_STORAGE_KEY = 'tdf_shared_active_selection_v1';
 export const USER_SCOPED_UID_STORAGE_KEY = 'tdf_shared_active_uid_v1';
@@ -801,6 +805,97 @@ export function subscribeDiseaseForecastConfigs(
       else handleFirestoreError(error, OperationType.LIST, DISEASE_FORECAST_CONFIGS_COLLECTION);
     }
   );
+}
+
+function parseOperationalPlanDoc(
+  id: string,
+  d: Record<string, unknown>,
+  fallbackUid: string
+): CropProtectionOperationalPlan {
+  return {
+    id,
+    ownerId: typeof d.ownerId === 'string' && d.ownerId ? d.ownerId : fallbackUid,
+    farmId: typeof d.farmId === 'string' && d.farmId.trim() ? d.farmId.trim() : undefined,
+    fieldId: typeof d.fieldId === 'string' && d.fieldId.trim() ? d.fieldId.trim() : undefined,
+    seasonId: typeof d.seasonId === 'string' && d.seasonId.trim() ? d.seasonId.trim() : undefined,
+    basePlanId: String(d.basePlanId || ''),
+    basePlanSnapshot: Array.isArray(d.basePlanSnapshot)
+      ? (d.basePlanSnapshot as CropProtectionOperationalPlan['basePlanSnapshot'])
+      : [],
+    operationalName:
+      typeof d.operationalName === 'string' && d.operationalName.trim()
+        ? d.operationalName.trim()
+        : undefined,
+    cropType: String(d.cropType || ''),
+    plotType: d.plotType === 'home' ? 'home' : 'field',
+    area: typeof d.area === 'number' && Number.isFinite(d.area) ? d.area : 0,
+    areaUnit: d.areaUnit === 'соток' ? 'соток' : 'га',
+    sowingDate: typeof d.sowingDate === 'string' ? d.sowingDate.trim() : undefined,
+    harvestDateOverride:
+      typeof d.harvestDateOverride === 'string' && ISO_DATE_REGEX.test(d.harvestDateOverride.trim())
+        ? d.harvestDateOverride.trim()
+        : undefined,
+    fieldName: typeof d.fieldName === 'string' && d.fieldName.trim() ? d.fieldName.trim() : undefined,
+    hybridName:
+      typeof d.hybridName === 'string' && d.hybridName.trim() ? d.hybridName.trim() : undefined,
+    plan: Array.isArray(d.plan) ? (d.plan as CropProtectionOperationalTreatment[]) : [],
+    createdAtMs: getTimestampMillis(d.createdAt),
+    updatedAtMs: getTimestampMillis(d.updatedAt),
+  };
+}
+
+/**
+ * Strictly READ-ONLY real-time subscription to Crop Protection `operational_plans`
+ * owned by `uid`. Disease Forecaster NEVER writes, modifies, or deletes operational plans.
+ */
+export function subscribeOperationalPlans(
+  uid: string,
+  onData: (plans: CropProtectionOperationalPlan[]) => void,
+  onError?: (error: unknown) => void
+): () => void {
+  const q = query(
+    collection(db, OPERATIONAL_PLANS_COLLECTION),
+    where('ownerId', '==', uid),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map((docSnap) =>
+        parseOperationalPlanDoc(docSnap.id, docSnap.data() as Record<string, unknown>, uid)
+      );
+      items.sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, OPERATIONAL_PLANS_COLLECTION);
+    }
+  );
+}
+
+/**
+ * Strictly READ-ONLY one-time fetch of Crop Protection `operational_plans` owned by `uid`,
+ * triggered by the user's explicit Sync button in the fungicide journal.
+ */
+export async function fetchOperationalPlansOnce(
+  uid: string
+): Promise<CropProtectionOperationalPlan[]> {
+  const q = query(
+    collection(db, OPERATIONAL_PLANS_COLLECTION),
+    where('ownerId', '==', uid),
+    limit(200)
+  );
+  try {
+    const snapshot = await getDocs(q);
+    const items = snapshot.docs.map((docSnap) =>
+      parseOperationalPlanDoc(docSnap.id, docSnap.data() as Record<string, unknown>, uid)
+    );
+    items.sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, OPERATIONAL_PLANS_COLLECTION);
+  }
 }
 
 // ============================================================================

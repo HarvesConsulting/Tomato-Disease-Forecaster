@@ -1,10 +1,17 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
-import type { FungicideApplicationEntry, FungicideProtectionConfig } from '../../types';
-import { FungicideJournalPanel } from '../FungicideJournalPanel';
+import type {
+  FungicideApplicationEntry,
+  FungicideProtectionConfig,
+  PotentialManualImportDuplicate,
+} from '../../types';
+import {
+  FungicideJournalPanel,
+  type CropProtectionJournalSyncProps,
+} from '../FungicideJournalPanel';
 import { ALL_EXTENDED_DISEASES } from '../../services/savedFieldsStore';
-import { filterFungicideJournalForField } from '../../services/integratedPlannerEngine';
+import { filterJournalForFieldAndSeason } from '../../services/cropProtectionTreatmentAdapter';
 import { CloseIcon } from '../Icons';
 
 const DISEASE_KEY_MAP: Record<string, string> = {
@@ -22,24 +29,34 @@ const DISEASE_KEY_MAP: Record<string, string> = {
 interface FungicideJournalModalProps {
   isOpen: boolean;
   fieldId?: string;
+  seasonId?: string;
   fieldName?: string;
   allJournalEntries: FungicideApplicationEntry[];
   onChangeAllJournalEntries: (entries: FungicideApplicationEntry[]) => void;
   config: FungicideProtectionConfig;
   onChangeConfig: (config: FungicideProtectionConfig) => void;
   selectedDiseases?: string[];
+  cropProtectionSync?: CropProtectionJournalSyncProps;
+  potentialDuplicates?: PotentialManualImportDuplicate[];
+  onConfirmDuplicateMatch?: (manualEntryId: string, importedEntryId: string) => void;
+  onDismissDuplicate?: (pairKey: string) => void;
   onClose: () => void;
 }
 
 export const FungicideJournalModal: React.FC<FungicideJournalModalProps> = ({
   isOpen,
   fieldId,
+  seasonId,
   fieldName,
   allJournalEntries,
   onChangeAllJournalEntries,
   config,
   onChangeConfig,
   selectedDiseases,
+  cropProtectionSync,
+  potentialDuplicates,
+  onConfirmDuplicateMatch,
+  onDismissDuplicate,
   onClose,
 }) => {
   const { t } = useTranslation();
@@ -47,7 +64,9 @@ export const FungicideJournalModal: React.FC<FungicideJournalModalProps> = ({
   if (!isOpen) return null;
 
   const scopedEntries = fieldId
-    ? filterFungicideJournalForField(allJournalEntries, fieldId)
+    ? filterJournalForFieldAndSeason(allJournalEntries, fieldId, seasonId, {
+        includeLegacyUnscoped: !seasonId,
+      })
     : allJournalEntries;
 
   const handleScopedChange = (nextScoped: FungicideApplicationEntry[]) => {
@@ -58,11 +77,13 @@ export const FungicideJournalModal: React.FC<FungicideJournalModalProps> = ({
     const stamped = nextScoped.map((entry) => ({
       ...entry,
       fieldId: entry.fieldId ?? fieldId,
+      seasonId: entry.seasonId ?? seasonId,
+      entrySource: entry.entrySource ?? 'manual',
     }));
-    const otherFieldsEntries = allJournalEntries.filter(
-      (entry) => entry.fieldId !== undefined && entry.fieldId !== fieldId
-    );
-    onChangeAllJournalEntries([...otherFieldsEntries, ...stamped]);
+
+    const scopedIds = new Set(scopedEntries.map((e) => e.id));
+    const untouchedOthers = allJournalEntries.filter((entry) => !scopedIds.has(entry.id));
+    onChangeAllJournalEntries([...untouchedOthers, ...stamped]);
   };
 
   return (
@@ -108,6 +129,10 @@ export const FungicideJournalModal: React.FC<FungicideJournalModalProps> = ({
             allDiseases={ALL_EXTENDED_DISEASES}
             diseaseKeyMap={DISEASE_KEY_MAP}
             defaultDate={format(new Date(), 'yyyy-MM-dd')}
+            cropProtectionSync={cropProtectionSync}
+            potentialDuplicates={potentialDuplicates}
+            onConfirmDuplicateMatch={onConfirmDuplicateMatch}
+            onDismissDuplicate={onDismissDuplicate}
           />
         </div>
 
