@@ -5,6 +5,7 @@ import { validationTranslations } from './i18nValidation';
 import { simplifiedUiTranslations } from './i18nSimplifiedUi';
 import { sharedDbTranslations } from './i18nSharedDb';
 import { cropProtectionSyncTranslations } from './i18nCropProtectionSync';
+import { demoModeTranslations } from './i18nDemoMode';
 
 export type SupportedLang = 'uk' | 'en' | 'az' | 'es' | 'pt' | 'fr' | 'kk' | 'sw';
 
@@ -17,6 +18,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.uk,
     ...sharedDbTranslations.uk,
     ...cropProtectionSyncTranslations.uk,
+    ...demoModeTranslations.uk,
     insufficientData: 'Недостатньо даних',
     insufficientDataNotice: 'Для {{count}} дн. відсутні обов’язкові погодні параметри, тому відсутність ризику не може бути підтверджена.',
     weatherMetaTimezone: 'Часовий пояс місцевості',
@@ -201,6 +203,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.en,
     ...sharedDbTranslations.en,
     ...cropProtectionSyncTranslations.en,
+    ...demoModeTranslations.en,
     insufficientData: 'Insufficient data',
     insufficientDataNotice: 'Mandatory weather parameters are missing for {{count}} day(s), so absence of disease risk cannot be confirmed.',
     weatherMetaTimezone: 'Field Timezone',
@@ -385,6 +388,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.az,
     ...sharedDbTranslations.az,
     ...cropProtectionSyncTranslations.az,
+    ...demoModeTranslations.az,
     insufficientData: 'Məlumat kifayət deyil',
     insufficientDataNotice: '{{count}} gün üçün zəruri hava parametrləri çatışmır, buna görə riskin olmaması təsdiqlənə bilməz.',
     weatherMetaTimezone: 'Ərazinin saat qurşağı',
@@ -569,6 +573,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.es,
     ...sharedDbTranslations.es,
     ...cropProtectionSyncTranslations.es,
+    ...demoModeTranslations.es,
     insufficientData: 'Datos insuficientes',
     insufficientDataNotice: 'Faltan parámetros meteorológicos obligatorios en {{count}} día(s), por lo que no se puede confirmar la ausencia de riesgo.',
     weatherMetaTimezone: 'Zona horaria del campo',
@@ -753,6 +758,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.pt,
     ...sharedDbTranslations.pt,
     ...cropProtectionSyncTranslations.pt,
+    ...demoModeTranslations.pt,
     insufficientData: 'Dados insuficientes',
     insufficientDataNotice: 'Faltam parâmetros meteorológicos obrigatórios em {{count}} dia(s), portanto a ausência de risco não pode ser confirmada.',
     weatherMetaTimezone: 'Fuso horário do campo',
@@ -937,6 +943,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.fr,
     ...sharedDbTranslations.fr,
     ...cropProtectionSyncTranslations.fr,
+    ...demoModeTranslations.fr,
     insufficientData: 'Données insuffisantes',
     insufficientDataNotice: 'Des paramètres météorologiques obligatoires manquent pour {{count}} jour(s) ; l’absence de risque ne peut pas être confirmée.',
     weatherMetaTimezone: 'Fuseau horaire du champ',
@@ -1121,6 +1128,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.kk,
     ...sharedDbTranslations.kk,
     ...cropProtectionSyncTranslations.kk,
+    ...demoModeTranslations.kk,
     insufficientData: 'Деректер жеткіліксіз',
     insufficientDataNotice: '{{count}} күн бойынша міндетті ауа-райы параметрлері жоқ, сондықтан тәуекелдің жоқтығы расталмайды.',
     weatherMetaTimezone: 'Алқаптың уақыт белдеуі',
@@ -1305,6 +1313,7 @@ export const weatherExtraTranslations: Record<SupportedLang, Record<string, stri
     ...simplifiedUiTranslations.sw,
     ...sharedDbTranslations.sw,
     ...cropProtectionSyncTranslations.sw,
+    ...demoModeTranslations.sw,
     insufficientData: 'Data haitoshi',
     insufficientDataNotice: 'Vigezo muhimu vya hali ya hewa vinakosekana kwa siku {{count}}, hivyo kutokuwepo kwa hatari hakuwezi kuthibitishwa.',
     weatherMetaTimezone: 'Saa za eneo la shamba',

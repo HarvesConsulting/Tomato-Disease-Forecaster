@@ -31,6 +31,8 @@ interface SharedFieldsWorkspaceProps {
   isForecastLoading: boolean;
   dbError: string | null;
   localFieldsCount: number;
+  isDemoMode?: boolean;
+  isSigningIn?: boolean;
   syncedExecutedCountByFieldSeason?: Record<string, number>;
   onSelectFarm: (farmId: string) => void;
   onSelectSeasonForField: (fieldId: string, seasonId: string) => void;
@@ -41,6 +43,7 @@ interface SharedFieldsWorkspaceProps {
   onOpenMigrationModal: () => void;
   onStartOneTimeForecast: () => void;
   onOpenDetailedJournal: () => void;
+  onSignInWithGoogle?: () => void;
   onSwitchAccount: () => void;
   onSignOut: () => void;
 }
@@ -102,6 +105,8 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   isForecastLoading,
   dbError,
   localFieldsCount,
+  isDemoMode = false,
+  isSigningIn = false,
   syncedExecutedCountByFieldSeason,
   onSelectFarm,
   onSelectSeasonForField,
@@ -112,6 +117,7 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   onOpenMigrationModal,
   onStartOneTimeForecast,
   onOpenDetailedJournal,
+  onSignInWithGoogle,
   onSwitchAccount,
   onSignOut,
 }) => {
@@ -146,12 +152,16 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-emerald-700">
-            {t('sharedAuthConnectedLabel')} · {userDisplayName || userEmail}
+            {isDemoMode
+              ? `${t('demoBannerLabel')} · ${userDisplayName || 'Harvest Demo Agro'}`
+              : `${t('sharedAuthConnectedLabel')} · ${userDisplayName || userEmail}`}
           </p>
           <h2 className="mt-0.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
             {t('sharedWorkspaceTitle')}
           </h2>
-          <p className="mt-1 text-sm text-slate-600">{t('sharedWorkspaceSubtitle')}</p>
+          <p className="mt-1 text-sm text-slate-600">
+            {isDemoMode ? t('demoWorkspaceSubtitle') : t('sharedWorkspaceSubtitle')}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -169,14 +179,25 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
           >
             {t('savedFieldOpenJournalBtn')}
           </button>
-          <a
-            href={CROP_PROTECTION_APP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
-          >
-            + {t('sharedAddFieldInCropProtection')}
-          </a>
+          {isDemoMode && onSignInWithGoogle ? (
+            <button
+              type="button"
+              disabled={isSigningIn}
+              onClick={onSignInWithGoogle}
+              className="inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
+            >
+              {isSigningIn ? t('sharedAuthSigningIn') : t('demoBannerSignInBtn')}
+            </button>
+          ) : (
+            <a
+              href={CROP_PROTECTION_APP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
+            >
+              + {t('sharedAddFieldInCropProtection')}
+            </a>
+          )}
         </div>
       </div>
 

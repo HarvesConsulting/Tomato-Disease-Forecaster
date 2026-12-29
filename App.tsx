@@ -5,6 +5,7 @@ import { InputForm } from './components/InputForm';
 import { StandardWizard } from './components/StandardWizard';
 import { SavedFieldsDashboard } from './components/SavedFieldsDashboard';
 import { SharedFieldsWorkspace } from './components/SharedFieldsWorkspace';
+import { DemoModeBanner } from './components/DemoModeBanner';
 import { StandardResultsView } from './components/StandardResultsView';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { LoadingSpinner } from './components/LoadingSpinner';
@@ -83,6 +84,12 @@ import {
   filterJournalForFieldAndSeason,
   mergeSyncedCropProtectionEntries,
 } from './services/cropProtectionTreatmentAdapter';
+import {
+  createDemoWorkspaceSnapshot,
+  DEMO_OWNER_ID,
+  runDemoForecastForField,
+  type DemoWorkspaceSnapshot,
+} from './services/demoModeService';
 import { DEFAULT_LEAF_WETNESS_CONFIG } from './services/leafWetnessEngine';
 import { DEFAULT_TOMCAST_CONFIG, isTomcastDisease } from './services/tomcastEngine';
 import { DEFAULT_BACTERIAL_SPOT_CONFIG } from './services/bacterialSpotEngine';
@@ -213,6 +220,14 @@ const App: React.FC = () => {
     fieldId: string;
     seasonId: string;
   } | null>(null);
+
+  // Interactive Guest Demo Mode (auto-activates on first visit without Google sign-in;
+  // strictly in-memory — never writes to Firestore or localStorage)
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
+  const [demoSnapshot, setDemoSnapshot] = useState<DemoWorkspaceSnapshot | null>(null);
+  const [demoJournal, setDemoJournal] = useState<FungicideApplicationEntry[]>([]);
+  const [demoConfigs, setDemoConfigs] = useState<DiseaseForecastConfigDoc[]>([]);
+  const hasAutoInitializedDemoRef = useRef<boolean>(false);
 
   // Missing Data Modal & Migration Modal state
   const [missingDataTarget, setMissingDataTarget] = useState<{
@@ -395,6 +410,62 @@ const App: React.FC = () => {
     };
   }, [authReady, user?.uid]);
 
+  const enterDemoMode = useCallback((initialView: 'results' | 'fields' = 'results') => {
+    const snapshot = createDemoWorkspaceSnapshot();
+    setDemoSnapshot(snapshot);
+    setDemoJournal(snapshot.journal);
+    setDemoConfigs(snapshot.configs);
+    setIsDemoMode(true);
+    setSelectedFarmId(snapshot.farms[0]?.id ?? '__all__');
+    setActiveSharedTarget({
+      fieldId: snapshot.defaultFieldId,
+      seasonId: snapshot.defaultSeasonId,
+    });
+    setActiveFieldId(null);
+    setLastTreatmentAnswer('treated');
+    setResults(snapshot.defaultResult);
+    setSelectedCard(null);
+    setCurrentView(initialView);
+  }, []);
+
+  // Automatic first-visit Demo Mode when visitor has not signed into Google;
+  // cleanly exits Demo Mode with zero leakage the instant the user signs into Google.
+  useEffect(() => {
+    if (!authReady) return;
+    if (user) {
+      hasAutoInitializedDemoRef.current = true;
+      if (isDemoMode) {
+        setIsDemoMode(false);
+        setDemoSnapshot(null);
+        setDemoJournal([]);
+        setDemoConfigs([]);
+        setActiveSharedTarget(null);
+        setResults(null);
+        setSelectedCard(null);
+        if (currentView !== 'fields') {
+          setCurrentView('form');
+        }
+      }
+      return;
+    }
+
+    if (!hasAutoInitializedDemoRef.current) {
+      hasAutoInitializedDemoRef.current = true;
+      enterDemoMode('results');
+    }
+  }, [authReady, user, isDemoMode, currentView, enterDemoMode]);
+
+  const isGuestDemoActive = Boolean(isDemoMode && !user && demoSnapshot);
+  const effectiveOwnerId = user?.uid ?? (isGuestDemoActive ? DEMO_OWNER_ID : null);
+  const effectiveFarms = isGuestDemoActive && demoSnapshot ? demoSnapshot.farms : sharedFarms;
+  const effectiveFields = isGuestDemoActive && demoSnapshot ? demoSnapshot.fields : sharedFields;
+  const effectiveSeasons = isGuestDemoActive && demoSnapshot ? demoSnapshot.seasons : sharedSeasons;
+  const effectiveConfigs = isGuestDemoActive ? demoConfigs : sharedConfigs;
+  const effectiveOperationalPlans =
+    isGuestDemoActive && demoSnapshot ? demoSnapshot.operationalPlans : operationalPlans;
+  const effectiveJournal = isGuestDemoActive ? demoJournal : sharedJournal;
+  const setEffectiveJournal = isGuestDemoActive ? setDemoJournal : setSharedJournal;
+
   // Persist user-scoped farm selection
   useEffect(() => {
     if (!user?.uid) return;
@@ -420,30 +491,39 @@ const App: React.FC = () => {
   // Stage 3: Adapt read-only Crop Protection operational_plans per tomato (fieldId, seasonId)
   const syncResultsByFieldSeason = useMemo(() => {
     const map = new Map<string, CropProtectionFieldSyncResult>();
-    if (!user?.uid) return map;
+    if (!effectiveOwnerId) return map;
 
     const fieldById = new Map<string, SharedFieldPassport>();
-    for (const field of sharedFields) {
+    for (const field of effectiveFields) {
       fieldById.set(field.id, field);
     }
 
     const syncedAtIso = lastOperationalSyncAtIso ?? new Date().toISOString();
-    for (const season of sharedSeasons) {
+    for (const season of effectiveSeasons) {
       if (!isTomatoCropType(season.cropType)) continue;
       const field = fieldById.get(season.fieldId);
       if (!field) continue;
 
       const result = adaptCropProtectionOperationalPlansForFieldSeason({
-        plans: operationalPlans,
-        ownerId: user.uid,
+        plans: effectiveOperationalPlans,
+        ownerId: effectiveOwnerId,
         field,
         season,
+        todayIso: isGuestDemoActive ? demoSnapshot?.todayIso : undefined,
         syncedAtIso,
       });
       map.set(`${field.id}::${season.seasonId}`, result);
     }
     return map;
-  }, [user?.uid, sharedFields, sharedSeasons, operationalPlans, lastOperationalSyncAtIso]);
+  }, [
+    effectiveOwnerId,
+    effectiveFields,
+    effectiveSeasons,
+    effectiveOperationalPlans,
+    isGuestDemoActive,
+    demoSnapshot?.todayIso,
+    lastOperationalSyncAtIso,
+  ]);
 
   // Idempotently merge synced Crop Protection treatments into in-memory sharedJournal
   // while preserving every manual entry and removing stale/cancelled/unlinked synced records.
@@ -493,9 +573,12 @@ const App: React.FC = () => {
     }
   }, [user?.uid]);
 
-  const handleConfirmDuplicateMatch = useCallback((manualEntryId: string) => {
-    setSharedJournal((prev) => prev.filter((entry) => entry.id !== manualEntryId));
-  }, []);
+  const handleConfirmDuplicateMatch = useCallback(
+    (manualEntryId: string) => {
+      setEffectiveJournal((prev) => prev.filter((entry) => entry.id !== manualEntryId));
+    },
+    [setEffectiveJournal]
+  );
 
   const handleDismissDuplicate = useCallback((pairKey: string) => {
     setDismissedDuplicatePairs((prev) => (prev.includes(pairKey) ? prev : [...prev, pairKey]));
@@ -503,21 +586,29 @@ const App: React.FC = () => {
 
   const buildSyncPropsForScope = useCallback(
     (fieldId?: string, seasonId?: string): CropProtectionJournalSyncProps | undefined => {
-      if (!user?.uid || !fieldId || !seasonId) return undefined;
+      if (!effectiveOwnerId || !fieldId || !seasonId) return undefined;
       const syncResult = syncResultsByFieldSeason.get(`${fieldId}::${seasonId}`);
       return {
         isEnabled: true,
-        isSyncing: isSyncingOperationalPlans,
-        lastSyncedAtIso: lastOperationalSyncAtIso,
-        syncError: operationalSyncError,
+        isSyncing: isGuestDemoActive ? false : isSyncingOperationalPlans,
+        lastSyncedAtIso: isGuestDemoActive
+          ? syncResult?.syncedAtIso ?? new Date().toISOString()
+          : lastOperationalSyncAtIso,
+        syncError: isGuestDemoActive ? null : operationalSyncError,
         executedCount: syncResult?.executedEntries.length ?? 0,
         plannedCount: syncResult?.plannedEntries.length ?? 0,
         warnings: syncResult?.warnings ?? [],
-        onSyncNow: () => void handleSyncOperationalPlansNow(),
+        onSyncNow: isGuestDemoActive
+          ? () => {
+              // Demo mode: refresh timestamp locally without touching Firestore
+              setLastOperationalSyncAtIso(new Date().toISOString());
+            }
+          : () => void handleSyncOperationalPlansNow(),
       };
     },
     [
-      user?.uid,
+      effectiveOwnerId,
+      isGuestDemoActive,
       syncResultsByFieldSeason,
       isSyncingOperationalPlans,
       lastOperationalSyncAtIso,
@@ -547,17 +638,17 @@ const App: React.FC = () => {
   const activeSharedField = useMemo(
     () =>
       activeSharedTarget
-        ? sharedFields.find((f) => f.id === activeSharedTarget.fieldId) ?? null
+        ? effectiveFields.find((f) => f.id === activeSharedTarget.fieldId) ?? null
         : null,
-    [sharedFields, activeSharedTarget]
+    [effectiveFields, activeSharedTarget]
   );
 
   const activeSharedSeason = useMemo(
     () =>
       activeSharedTarget
-        ? sharedSeasons.find((s) => s.seasonId === activeSharedTarget.seasonId) ?? null
+        ? effectiveSeasons.find((s) => s.seasonId === activeSharedTarget.seasonId) ?? null
         : null,
-    [sharedSeasons, activeSharedTarget]
+    [effectiveSeasons, activeSharedTarget]
   );
 
   const activeSharedConfig = useMemo(() => {
@@ -566,8 +657,8 @@ const App: React.FC = () => {
       activeSharedTarget.fieldId,
       activeSharedTarget.seasonId
     );
-    return sharedConfigs.find((c) => c.configId === id) ?? null;
-  }, [sharedConfigs, activeSharedTarget]);
+    return effectiveConfigs.find((c) => c.configId === id) ?? null;
+  }, [effectiveConfigs, activeSharedTarget]);
 
   const activeSharedAutoFill = useMemo(() => {
     if (!activeSharedField || !activeSharedSeason) return null;
@@ -589,13 +680,13 @@ const App: React.FC = () => {
 
   const journalModalField = useMemo(() => {
     if (!journalModalFieldId) return null;
-    const sf = sharedFields.find((f) => f.id === journalModalFieldId);
+    const sf = effectiveFields.find((f) => f.id === journalModalFieldId);
     if (sf) {
       const season = journalModalSeasonId
-        ? sharedSeasons.find((s) => s.seasonId === journalModalSeasonId)
+        ? effectiveSeasons.find((s) => s.seasonId === journalModalSeasonId)
         : undefined;
       const config = season
-        ? sharedConfigs.find(
+        ? effectiveConfigs.find(
             (c) => c.configId === buildDiseaseForecastConfigId(sf.id, season.seasonId)
           )
         : undefined;
@@ -607,7 +698,14 @@ const App: React.FC = () => {
     const lf = savedFields.find((f) => f.id === journalModalFieldId);
     if (lf) return { name: lf.name, selectedDiseases: lf.selectedDiseases };
     return null;
-  }, [sharedFields, sharedSeasons, sharedConfigs, savedFields, journalModalFieldId, journalModalSeasonId]);
+  }, [
+    effectiveFields,
+    effectiveSeasons,
+    effectiveConfigs,
+    savedFields,
+    journalModalFieldId,
+    journalModalSeasonId,
+  ]);
 
   const journalModalSyncProps = useMemo(
     () => buildSyncPropsForScope(journalModalFieldId, journalModalSeasonId),
@@ -617,13 +715,13 @@ const App: React.FC = () => {
   const journalModalDuplicates = useMemo<PotentialManualImportDuplicate[]>(() => {
     if (!journalModalFieldId) return [];
     const scoped = filterJournalForFieldAndSeason(
-      sharedJournal,
+      effectiveJournal,
       journalModalFieldId,
       journalModalSeasonId,
       { includeLegacyUnscoped: !journalModalSeasonId }
     );
     return detectManualImportDuplicates(scoped, dismissedDuplicateSet);
-  }, [sharedJournal, journalModalFieldId, journalModalSeasonId, dismissedDuplicateSet]);
+  }, [effectiveJournal, journalModalFieldId, journalModalSeasonId, dismissedDuplicateSet]);
 
   const activeSharedSyncProps = useMemo(
     () => buildSyncPropsForScope(activeSharedField?.id, activeSharedSeason?.seasonId),
@@ -633,13 +731,13 @@ const App: React.FC = () => {
   const activeSharedDuplicates = useMemo<PotentialManualImportDuplicate[]>(() => {
     if (!activeSharedField || !activeSharedSeason) return [];
     const scoped = filterJournalForFieldAndSeason(
-      sharedJournal,
+      effectiveJournal,
       activeSharedField.id,
       activeSharedSeason.seasonId,
       { includeLegacyUnscoped: false }
     );
     return detectManualImportDuplicates(scoped, dismissedDuplicateSet);
-  }, [sharedJournal, activeSharedField, activeSharedSeason, dismissedDuplicateSet]);
+  }, [effectiveJournal, activeSharedField, activeSharedSeason, dismissedDuplicateSet]);
 
   const handleUiModeChange = useCallback(
     (nextMode: UiMode) => {
@@ -775,7 +873,42 @@ const App: React.FC = () => {
     ) => {
       if (!isTomatoCropType(season.cropType)) return;
       const configId = buildDiseaseForecastConfigId(field.id, season.seasonId);
-      const existingConfig = sharedConfigs.find((c) => c.configId === configId) ?? null;
+      const existingConfig = effectiveConfigs.find((c) => c.configId === configId) ?? null;
+
+      // In Guest Demo Mode, compute the real mathematical forecast immediately from demo weather
+      // without touching Firestore or external APIs.
+      if (isGuestDemoActive && demoSnapshot) {
+        const scopedDemoJournal = filterJournalForFieldAndSeason(
+          overrides?.journalOverride ?? demoJournal,
+          field.id,
+          season.seasonId,
+          { includeLegacyUnscoped: false }
+        );
+        const demoResult = runDemoForecastForField({
+          field,
+          season,
+          journal: scopedDemoJournal,
+          todayIso: demoSnapshot.todayIso,
+          forecastDays: existingConfig?.forecastDays ?? 7,
+          selectedDiseases: existingConfig?.selectedDiseases,
+        });
+        const summary = summarizePredictionForField(demoResult);
+        setDemoConfigs((prev) =>
+          prev.map((cfg) =>
+            cfg.configId === configId
+              ? { ...cfg, lastForecastSummary: summary, updatedAtMs: Date.now() }
+              : cfg
+          )
+        );
+        setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
+        setActiveFieldId(null);
+        setLastTreatmentAnswer(existingConfig?.riskFactors?.treatmentAnswer ?? 'treated');
+        setResults(demoResult);
+        setSelectedCard(null);
+        setCurrentView('results');
+        return;
+      }
+
       const autoFill = autoFillForecastContextFromShared(field, season, existingConfig);
 
       const lat = overrides?.lat ?? autoFill.lat;
@@ -879,7 +1012,26 @@ const App: React.FC = () => {
         },
       });
     },
-    [sharedConfigs, sharedJournal, handleGenerate]
+    [
+      effectiveConfigs,
+      isGuestDemoActive,
+      demoSnapshot,
+      demoJournal,
+      sharedJournal,
+      handleGenerate,
+    ]
+  );
+
+  const handleSelectDemoField = useCallback(
+    (fieldId: string) => {
+      if (!demoSnapshot) return;
+      const field = demoSnapshot.fields.find((f) => f.id === fieldId);
+      const season = demoSnapshot.seasons.find((s) => s.fieldId === fieldId);
+      if (field && season) {
+        void runForecastForSharedFieldSeason(field, season);
+      }
+    },
+    [demoSnapshot, runForecastForSharedFieldSeason]
   );
 
   const handleConfirmMissingForecastData = async (payload: {
@@ -921,7 +1073,7 @@ const App: React.FC = () => {
 
   const handleConfigureSharedField = (field: SharedFieldPassport, season: SharedFieldSeason) => {
     const configId = buildDiseaseForecastConfigId(field.id, season.seasonId);
-    const existingConfig = sharedConfigs.find((c) => c.configId === configId) ?? null;
+    const existingConfig = effectiveConfigs.find((c) => c.configId === configId) ?? null;
     const autoFill = autoFillForecastContextFromShared(field, season, existingConfig);
 
     setActiveSharedTarget({ fieldId: field.id, seasonId: season.seasonId });
@@ -951,10 +1103,74 @@ const App: React.FC = () => {
     setCurrentView('form');
   };
 
-  // Standard 4-step wizard submit (supports shared Harvest Consulting config save, local profile save, and one-time forecast)
+  // Standard 4-step wizard submit (supports shared Harvest Consulting config save, demo mode, local profile save, and one-time forecast)
   const handleStandardWizardSubmit = useCallback(
     async (wizardData: StandardWizardData, shouldSaveProfile: boolean) => {
       let targetFieldId = wizardData.fieldId;
+
+      if (isGuestDemoActive && demoSnapshot && activeSharedField && activeSharedSeason) {
+        const dataWithId: StandardWizardData = {
+          ...wizardData,
+          fieldId: activeSharedField.id,
+          seasonId: activeSharedSeason.seasonId,
+        };
+        setLastTreatmentAnswer(wizardData.treatmentAnswer);
+
+        const scopedDemoJournal = filterJournalForFieldAndSeason(
+          demoJournal,
+          activeSharedField.id,
+          activeSharedSeason.seasonId,
+          { includeLegacyUnscoped: false }
+        );
+        const { createdQuickEntry } = buildStandardPredictionInput({
+          data: dataWithId,
+          journal: scopedDemoJournal,
+        });
+
+        let nextDemoJournal = demoJournal;
+        if (createdQuickEntry) {
+          const stampedQuickEntry: FungicideApplicationEntry = {
+            ...createdQuickEntry,
+            seasonId: activeSharedSeason.seasonId,
+            farmId: activeSharedField.farmId,
+            entrySource: 'manual',
+          };
+          nextDemoJournal = [...demoJournal, stampedQuickEntry];
+          setDemoJournal(nextDemoJournal);
+        }
+
+        const demoResult = runDemoForecastForField({
+          field: activeSharedField,
+          season: activeSharedSeason,
+          journal: nextDemoJournal,
+          todayIso: demoSnapshot.todayIso,
+          forecastDays: wizardData.forecastDays,
+          selectedDiseases: wizardData.selectedDiseases,
+        });
+        const configId = buildDiseaseForecastConfigId(
+          activeSharedField.id,
+          activeSharedSeason.seasonId
+        );
+        const summary = summarizePredictionForField(demoResult);
+        setDemoConfigs((prev) =>
+          prev.map((cfg) =>
+            cfg.configId === configId
+              ? {
+                  ...cfg,
+                  forecastDays: wizardData.forecastDays,
+                  selectedDiseases: wizardData.selectedDiseases,
+                  customDiseasesSelected: wizardData.customDiseasesSelected,
+                  lastForecastSummary: summary,
+                  updatedAtMs: Date.now(),
+                }
+              : cfg
+          )
+        );
+        setResults(demoResult);
+        setSelectedCard(null);
+        setCurrentView('results');
+        return;
+      }
 
       if (user?.uid && activeSharedTarget && activeSharedField && activeSharedSeason) {
         // Save missing coordinates to shared passport if passport lacked them
@@ -1047,6 +1263,9 @@ const App: React.FC = () => {
     },
     [
       user,
+      isGuestDemoActive,
+      demoSnapshot,
+      demoJournal,
       activeSharedTarget,
       activeSharedField,
       activeSharedSeason,
@@ -1094,6 +1313,9 @@ const App: React.FC = () => {
   );
 
   const handleStartOneTimeForecast = () => {
+    if (isDemoMode) {
+      setIsDemoMode(false);
+    }
     setActiveSharedTarget(null);
     setActiveFieldId(null);
     setWizardInitialData(
@@ -1139,7 +1361,7 @@ const App: React.FC = () => {
     season?: SharedFieldSeason
   ) => {
     const config = season
-      ? sharedConfigs.find(
+      ? effectiveConfigs.find(
           (c) => c.configId === buildDiseaseForecastConfigId(field.id, season.seasonId)
         )
       : null;
@@ -1170,11 +1392,11 @@ const App: React.FC = () => {
       seasonId: targetSeasonId,
       entrySource: 'manual',
     };
-    const nextJournal = [...sharedJournal, entry];
-    setSharedJournal(nextJournal);
+    const nextJournal = [...effectiveJournal, entry];
+    setEffectiveJournal(nextJournal);
     setLastTreatmentAnswer('treated');
 
-    if (targetId && savedFields.some((f) => f.id === targetId)) {
+    if (!isGuestDemoActive && targetId && savedFields.some((f) => f.id === targetId)) {
       setSavedFields((prev) => {
         const next = prev.map((f) =>
           f.id === targetId
@@ -1227,7 +1449,7 @@ const App: React.FC = () => {
       } else if (selectedSeasonByField[resolvedFieldId]) {
         resolvedSeasonId = selectedSeasonByField[resolvedFieldId];
       } else {
-        const fieldSeasons = sharedSeasons.filter((s) => s.fieldId === resolvedFieldId);
+        const fieldSeasons = effectiveSeasons.filter((s) => s.fieldId === resolvedFieldId);
         const preferred =
           fieldSeasons.find((s) => isTomatoCropType(s.cropType)) ?? fieldSeasons[0];
         resolvedSeasonId = preferred?.seasonId;
@@ -1261,18 +1483,18 @@ const App: React.FC = () => {
   const activeFieldJournalCount = useMemo(() => {
     if (activeSharedField && activeSharedSeason) {
       return filterJournalForFieldAndSeason(
-        sharedJournal,
+        effectiveJournal,
         activeSharedField.id,
         activeSharedSeason.seasonId,
         { includeLegacyUnscoped: false }
       ).length;
     }
     return filterFungicideJournalForField(
-      sharedJournal,
+      effectiveJournal,
       activeSharedField?.id ?? activeFieldId ?? wizardInitialData.fieldId
     ).length;
   }, [
-    sharedJournal,
+    effectiveJournal,
     activeSharedField,
     activeSharedSeason,
     activeFieldId,
@@ -1291,8 +1513,8 @@ const App: React.FC = () => {
             sharedContext={activeSharedAutoFill}
             sharedContextLabel={activeSharedLabel}
             onBackToShared={() => handleNavigate('fields')}
-            externalJournal={sharedJournal}
-            onExternalJournalChange={setSharedJournal}
+            externalJournal={effectiveJournal}
+            onExternalJournalChange={setEffectiveJournal}
             cropProtectionSync={activeSharedSyncProps}
             potentialDuplicates={activeSharedDuplicates}
             onConfirmDuplicateMatch={handleConfirmDuplicateMatch}
@@ -1307,13 +1529,15 @@ const App: React.FC = () => {
         <StandardWizard
           initialData={wizardInitialData}
           isEditingProfile={Boolean(activeFieldId || activeSharedTarget)}
-          hasSavedFields={savedFields.length > 0 || Boolean(user)}
-          isSharedFieldMode={Boolean(user && activeSharedTarget)}
+          hasSavedFields={savedFields.length > 0 || Boolean(user) || isGuestDemoActive}
+          isSharedFieldMode={Boolean((user || isGuestDemoActive) && activeSharedTarget)}
           sharedContextLabel={activeSharedLabel}
           journalCount={activeFieldJournalCount}
           isLoading={isLoading}
           onSubmit={handleStandardWizardSubmit}
-          onSaveWithoutForecast={!user ? handleSaveLocalFieldWithoutForecast : undefined}
+          onSaveWithoutForecast={
+            !user && !isGuestDemoActive ? handleSaveLocalFieldWithoutForecast : undefined
+          }
           onOpenDetailedJournal={() => handleOpenJournalModal()}
           onBackToFields={() => handleNavigate('fields')}
         />
@@ -1331,21 +1555,25 @@ const App: React.FC = () => {
       );
     }
 
-    if (user) {
+    if (user || isGuestDemoActive) {
       return (
         <SharedFieldsWorkspace
-          userDisplayName={user.displayName || ''}
-          userEmail={user.email || ''}
-          farms={sharedFarms}
-          fields={sharedFields}
-          seasons={sharedSeasons}
-          configs={sharedConfigs}
+          userDisplayName={
+            user ? user.displayName || '' : effectiveFarms[0]?.farmName || 'Harvest Demo Agro'
+          }
+          userEmail={user ? user.email || '' : ''}
+          farms={effectiveFarms}
+          fields={effectiveFields}
+          seasons={effectiveSeasons}
+          configs={effectiveConfigs}
           selectedFarmId={selectedFarmId}
           selectedSeasonByField={selectedSeasonByField}
-          isLoadingData={isSharedLoading}
+          isLoadingData={isGuestDemoActive ? false : isSharedLoading}
           isForecastLoading={isLoading}
-          dbError={sharedDbError}
-          localFieldsCount={savedFields.length}
+          dbError={isGuestDemoActive ? null : sharedDbError}
+          localFieldsCount={isGuestDemoActive ? 0 : savedFields.length}
+          isDemoMode={isGuestDemoActive}
+          isSigningIn={isSigningIn}
           syncedExecutedCountByFieldSeason={syncedExecutedCountByFieldSeason}
           onSelectFarm={setSelectedFarmId}
           onSelectSeasonForField={(fieldId, seasonId) =>
@@ -1360,6 +1588,7 @@ const App: React.FC = () => {
           onOpenMigrationModal={() => setIsMigrationModalOpen(true)}
           onStartOneTimeForecast={handleStartOneTimeForecast}
           onOpenDetailedJournal={() => handleOpenJournalModal()}
+          onSignInWithGoogle={() => void signInWithGoogle()}
           onSwitchAccount={() => void reauthenticateWithGoogle()}
           onSignOut={() => void signOutUser()}
         />
@@ -1371,9 +1600,7 @@ const App: React.FC = () => {
         {/* Harvest Consulting Shared DB Start / Sign-In Screen */}
         <section className="rounded-2xl bg-white border border-emerald-200/90 shadow-xs p-6 sm:p-8 space-y-6">
           <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-              Harvest Consulting
-            </p>
+            <p className="text-xs font-semibold text-emerald-700">Harvest Consulting</p>
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               {t('sharedAuthBannerTitle')}
             </h2>
@@ -1382,20 +1609,28 @@ const App: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-3">
             <button
               type="button"
               disabled={isSigningIn}
               onClick={() => void signInWithGoogle()}
-              className="px-6 py-3 min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-sm font-bold transition-colors shadow-xs"
+              className="px-6 py-3 min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
             >
               {isSigningIn ? t('sharedAuthSigningIn') : t('sharedAuthSignInGoogle')}
             </button>
 
             <button
               type="button"
+              onClick={() => enterDemoMode('results')}
+              className="px-5 py-3 min-h-[46px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              {t('demoStartDemoBtn')}
+            </button>
+
+            <button
+              type="button"
               onClick={handleStartOneTimeForecast}
-              className="px-5 py-3 min-h-[46px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors"
+              className="px-5 py-3 min-h-[46px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors whitespace-nowrap"
             >
               {t('sharedOneTimeForecastBtn')}
             </button>
@@ -1451,7 +1686,7 @@ const App: React.FC = () => {
               result={results}
               fieldName={activeSharedField?.fieldName ?? activeFieldProfile?.name}
               treatmentAnswer={lastTreatmentAnswer}
-              hasSavedFields={Boolean(user) || savedFields.length > 0}
+              hasSavedFields={Boolean(user) || isGuestDemoActive || savedFields.length > 0}
               onRestart={handleRestart}
               onRefreshForecast={
                 activeSharedField && activeSharedSeason
@@ -1724,9 +1959,20 @@ const App: React.FC = () => {
               >
                 {user
                   ? `${t('savedFieldsTitle')} (${sharedFields.length})`
+                  : isGuestDemoActive
+                  ? t('demoBannerOpenFieldsBtn', { count: effectiveFields.length })
                   : savedFields.length > 0
                   ? `${t('savedFieldsTitle')} (${savedFields.length})`
                   : t('savedFieldsTitle')}
+              </button>
+            )}
+            {!user && !isGuestDemoActive && (
+              <button
+                type="button"
+                onClick={() => enterDemoMode('results')}
+                className="font-semibold text-amber-800 hover:text-amber-950 transition-colors whitespace-nowrap"
+              >
+                {t('demoContextOpenBtn')}
               </button>
             )}
             {currentView !== 'form' && (
@@ -1758,6 +2004,25 @@ const App: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Interactive Guest Demo Mode Banner (non-sticky; zero Google sign-in required) */}
+      {isGuestDemoActive && demoSnapshot && (
+        <DemoModeBanner
+          demoFields={demoSnapshot.fields}
+          activeDemoFieldId={activeSharedField?.id ?? null}
+          showFieldSwitcher={
+            currentView === 'results' ||
+            currentView === 'weather' ||
+            currentView === 'riskGraph' ||
+            currentView === 'summary' ||
+            currentView === 'integrated'
+          }
+          isSigningIn={isSigningIn}
+          onSelectDemoField={handleSelectDemoField}
+          onTryOwnField={handleStartOneTimeForecast}
+          onSignInWithGoogle={() => void signInWithGoogle()}
+        />
+      )}
 
       {/* Main Content */}
       <main className="container mx-auto px-4 py-6 md:py-8 flex-grow">{renderContent()}</main>
@@ -1803,8 +2068,8 @@ const App: React.FC = () => {
         fieldId={journalModalFieldId}
         seasonId={journalModalSeasonId}
         fieldName={journalModalField?.name}
-        allJournalEntries={sharedJournal}
-        onChangeAllJournalEntries={setSharedJournal}
+        allJournalEntries={effectiveJournal}
+        onChangeAllJournalEntries={setEffectiveJournal}
         config={sharedProtectionConfig}
         onChangeConfig={setSharedProtectionConfig}
         selectedDiseases={journalModalField?.selectedDiseases}
