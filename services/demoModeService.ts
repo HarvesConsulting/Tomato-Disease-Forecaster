@@ -380,7 +380,7 @@ export function createDemoWorkspaceSnapshot(todayIsoInput?: string): DemoWorkspa
     {
       id: DEMO_FARM_ID,
       ownerId: DEMO_OWNER_ID,
-      farmName: 'Harvest Demo Agro',
+      farmName: 'АгроСвітанок (Демо)',
       region: 'Одеська область',
       totalAreaHa: 15.3,
       defaultPlotType: 'field',
@@ -396,7 +396,7 @@ export function createDemoWorkspaceSnapshot(todayIsoInput?: string): DemoWorkspa
       id: DEMO_OPEN_FIELD_ID,
       ownerId: DEMO_OWNER_ID,
       farmId: DEMO_FARM_ID,
-      fieldName: 'Поле №1 Південне (Демо)',
+      fieldName: 'Поле №1 Південне',
       areaHa: 14.5,
       country: 'Україна',
       region: 'Одеська область',
@@ -413,7 +413,7 @@ export function createDemoWorkspaceSnapshot(todayIsoInput?: string): DemoWorkspa
       id: DEMO_GREENHOUSE_FIELD_ID,
       ownerId: DEMO_OWNER_ID,
       farmId: DEMO_FARM_ID,
-      fieldName: 'Теплиця №2 Західна (Демо)',
+      fieldName: 'Теплиця №2 Західна',
       areaHa: 0.8,
       country: 'Україна',
       region: 'Львівська область',
@@ -473,7 +473,7 @@ export function createDemoWorkspaceSnapshot(todayIsoInput?: string): DemoWorkspa
       area: 14.5,
       areaUnit: 'га',
       sowingDate: addCalendarDays(todayIso, -38),
-      fieldName: 'Поле №1 Південне (Демо)',
+      fieldName: 'Поле №1 Південне',
       hybridName: 'Бобкат F1',
       plan: [
         {
@@ -555,7 +555,7 @@ export function createDemoWorkspaceSnapshot(todayIsoInput?: string): DemoWorkspa
       area: 0.8,
       areaUnit: 'га',
       sowingDate: addCalendarDays(todayIso, -52),
-      fieldName: 'Теплиця №2 Західна (Демо)',
+      fieldName: 'Теплиця №2 Західна',
       hybridName: 'Пінк Хіт F1',
       plan: [
         {

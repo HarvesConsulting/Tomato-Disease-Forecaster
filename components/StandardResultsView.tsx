@@ -14,17 +14,16 @@ import { ResultsDisplay } from './ResultsDisplay';
 import { FRIENDLY_DISEASE_KEY_MAP } from './StandardWizard';
 import { formatCalendarDateDDMMYYYY } from '../services/timezoneUtils';
 import { formatWeatherWarning } from './pages/WeatherPage';
-import { ArrowLeftIcon, ChartIcon, ChevronDownIcon, RestartIcon, WeatherIcon } from './Icons';
+import { ChartIcon, ChevronDownIcon, RestartIcon, WeatherIcon } from './Icons';
 
 interface StandardResultsViewProps {
   result: PredictionResult;
+  farmName?: string;
   fieldName?: string;
   treatmentAnswer?: StandardTreatmentAnswer;
-  hasSavedFields?: boolean;
   onRestart: () => void;
   onRefreshForecast?: () => void;
   onLogTreatment: () => void;
-  onBackToFields?: () => void;
   onNavigate: (view: 'weather' | 'summary' | 'riskGraph') => void;
   onCardSelect: (item: SprayTreatment, index: number) => void;
 }
@@ -77,31 +76,31 @@ export function formatSprayHourIntervals(hours: string[]): string {
 function getRiskStatusStyle(
   level: ProtectionInfectionRiskLevel,
   t: (k: string) => string
-): { label: string; badgeClass: string; dotColor: string } {
+): { label: string; badgeClass: string; textClass: string } {
   switch (level) {
     case 'high':
       return {
         label: t('simpleResStatusHigh'),
         badgeClass: 'bg-red-50 text-red-800 border-red-200',
-        dotColor: 'bg-red-600',
+        textClass: 'text-red-800',
       };
     case 'moderate':
       return {
         label: t('simpleResStatusModerate'),
         badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
-        dotColor: 'bg-amber-500',
+        textClass: 'text-amber-900',
       };
     case 'low':
       return {
         label: t('simpleResStatusLow'),
         badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-        dotColor: 'bg-emerald-600',
+        textClass: 'text-emerald-800',
       };
     default:
       return {
         label: t('simpleResStatusUnknown'),
         badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
-        dotColor: 'bg-slate-400',
+        textClass: 'text-slate-700',
       };
   }
 }
@@ -188,20 +187,18 @@ function formatTreatmentNeedLabel(
 
 export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
   result,
+  farmName,
   fieldName,
   treatmentAnswer,
-  hasSavedFields = false,
   onRestart,
   onRefreshForecast,
   onLogTreatment,
-  onBackToFields,
   onNavigate,
   onCardSelect,
 }) => {
   const { t } = useTranslation();
   const [showDetailedAnalysis, setShowDetailedAnalysis] = useState(false);
 
-  // Detect any executed journal entry whose product parameters or target spectrum are unknown
   const latestUnverifiedSpray = useMemo(() => {
     const entries = result.inputs.fungicideJournal ?? [];
     const executedUnknown = entries
@@ -230,7 +227,6 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
     );
   }, [result.unifiedDiseaseRisks, result.inputs.selectedDiseases]);
 
-  // Overall answer to Question 2: Do you need to plan a treatment?
   const decisionVerdict = useMemo(() => {
     const treatmentsCount = result.integratedSystem.length;
     const anyProtectedHigh = diseaseRows.some(
@@ -280,7 +276,6 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
     };
   }, [result.integratedSystem.length, diseaseRows, t]);
 
-  // Answer to Question 3: Suitable spray windows (prioritizing recommended spray dates, then upcoming dates)
   const sprayWindowRows = useMemo(() => {
     const recommendedDatesSet = new Set(result.integratedSystem.map((item) => item.Дата));
     const orderedEntries: Array<{
@@ -290,7 +285,6 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
       formattedRange: string;
     }> = [];
 
-    // First include all recommended treatment dates in chronological order
     for (const item of result.integratedSystem) {
       const hours = result.suitableHours[item.Дата] ?? [];
       if (!orderedEntries.some((e) => e.dateDisplay === item.Дата)) {
@@ -303,7 +297,6 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
       }
     }
 
-    // Then add up to 5 upcoming forecast days that have suitable spray windows
     for (const day of result.diagnostics) {
       const dateDisplay = formatCalendarDateDDMMYYYY(day.localDate);
       if (recommendedDatesSet.has(dateDisplay)) continue;
@@ -326,74 +319,52 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
     end: format(parseISO(result.inputs.harvestDate), 'dd.MM.yyyy'),
   });
 
+  const headingTitle = fieldName
+    ? farmName
+      ? `${farmName} · ${fieldName}`
+      : fieldName
+    : t('resultsTitle');
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {hasSavedFields && onBackToFields ? (
-            <button
-              type="button"
-              onClick={onBackToFields}
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              <ArrowLeftIcon className="w-4 h-4" />
-              <span>{t('simpleResAllFieldsBtn')}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onRestart}
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              <ArrowLeftIcon className="w-4 h-4" />
-              <span>{t('restartButton')}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {onRefreshForecast && (
-            <button
-              type="button"
-              onClick={onRefreshForecast}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              <RestartIcon className="w-4 h-4" />
-              <span>{t('simpleResRefreshForecast')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onLogTreatment}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors shadow-sm whitespace-nowrap"
-          >
-            <span>{t('savedFieldLogTreatmentBtn')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Executive Card — 3 Core Questions */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-8 space-y-8">
-        {/* Summary Header */}
-        <div className="border-b border-slate-100 pb-5">
-          {fieldName && (
-            <p className="text-xs font-semibold text-emerald-700 mb-1">
-              {t('simpleResHeaderField', { name: fieldName })}
+    <div className="max-w-5xl mx-auto space-y-4">
+      {/* Compact Executive Forecast Surface — Results Directly at Top */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-5">
+        {/* Single Compact Header Row: Field Context + Primary Actions */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              {headingTitle}
+            </h2>
+            <p className="mt-0.5 text-xs sm:text-sm text-slate-500 tabular-nums">
+              {periodLabel}
+              {result.weatherMeta?.timezone ? ` · ${result.weatherMeta.timezone}` : ''}
             </p>
-          )}
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            {t('resultsTitle')}
-          </h2>
-          <p className="mt-1 text-sm text-slate-600 tabular-nums">
-            {periodLabel}
-            {result.weatherMeta?.timezone ? ` · ${result.weatherMeta.timezone}` : ''}
-          </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {onRefreshForecast && (
+              <button
+                type="button"
+                onClick={onRefreshForecast}
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+              >
+                <RestartIcon className="w-4 h-4 shrink-0" />
+                <span>{t('simpleResRefreshForecast')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onLogTreatment}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <span>{t('savedFieldLogTreatmentBtn')}</span>
+            </button>
+          </div>
         </div>
 
         {/* Weather warnings if any */}
         {result.weatherMeta && result.weatherMeta.warnings.length > 0 && (
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm space-y-1">
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm space-y-1">
             {result.weatherMeta.warnings.map((w, idx) => (
               <p key={`${w.code}-${idx}`}>{formatWeatherWarning(w, t)}</p>
             ))}
@@ -402,7 +373,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
 
         {/* Recent unverified treatment transparency note */}
         {latestUnverifiedSpray && (
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm leading-relaxed">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs leading-relaxed">
             {t('simpleResRecentUnverifiedTreatmentNote', {
               date: formatCalendarDateDDMMYYYY(latestUnverifiedSpray.applicationDate),
               product: latestUnverifiedSpray.productName
@@ -412,12 +383,9 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
           </div>
         )}
 
-        {/* ================= QUESTION 2 (DECISION FIRST FOR ACTIONABILITY OR ORDERED 1-2-3) ================= */}
-        {/* Following user spec strictly: Q1 -> Q2 -> Q3 */}
-
-        {/* ================= QUESTION 1: WHICH DISEASES POSE A THREAT? ================= */}
-        <section className="space-y-4">
-          <h3 className="text-lg sm:text-xl font-bold text-slate-900">
+        {/* ================= CORE FOCUS 1: DISEASE RISKS, RESIDUAL PROTECTION & ACTION NEED ================= */}
+        <section className="space-y-2.5">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900">
             {t('simpleResQ1Title')}
           </h3>
 
@@ -432,25 +400,25 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                 t
               );
               const needInfo = formatTreatmentNeedLabel(row, prot, t);
-              const isHeuristic = row.scientificTier === 'heuristic_agrometeorological';
+              const isHeuristic = row.scientificTier === 'heuristic_model';
 
               return (
                 <div
                   key={row.disease}
-                  className="p-4 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="px-3.5 py-3 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-bold text-slate-900 text-sm sm:text-base">
                         {t(FRIENDLY_DISEASE_KEY_MAP[row.disease])}
                       </span>
                       {isHeuristic && (
-                        <span className="text-[11px] font-medium text-slate-500">
+                        <span className="text-xs text-slate-500">
                           · {t('simpleResPreliminaryTag')}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                       <span>
                         {t('simpleResProtectionLabel')}:{' '}
                         <span className={protectionInfo.toneClass}>{protectionInfo.text}</span>
@@ -463,12 +431,11 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Clear Risk Status Indicator (Color + Explicit Text, Never % Probability) */}
+                  {/* Clear Risk Level Indicator (Color + Explicit Text, Never % Probability) */}
                   <div
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-bold shrink-0 self-start sm:self-center ${visual.badgeClass}`}
+                    className={`inline-flex items-center px-2.5 py-1 rounded-lg border text-xs font-bold shrink-0 self-start sm:self-center whitespace-nowrap ${visual.badgeClass}`}
                   >
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${visual.dotColor}`} aria-hidden="true" />
-                    <span>{visual.label}</span>
+                    {visual.label}
                   </div>
                 </div>
               );
@@ -478,18 +445,20 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
           <p className="text-xs text-slate-500">{t('simpleResNoProbabilityNote')}</p>
         </section>
 
-        {/* ================= QUESTION 2: DO YOU NEED TO PLAN A TREATMENT? ================= */}
-        <section className="space-y-4">
-          <h3 className="text-lg sm:text-xl font-bold text-slate-900">
+        {/* ================= CORE FOCUS 2: TREATMENT DECISION & RECOMMENDED DATES ================= */}
+        <section className="space-y-2.5">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900">
             {t('simpleResQ2Title')}
           </h3>
 
-          <div className={`p-5 rounded-xl border ${decisionVerdict.boxClass} space-y-3`}>
-            <p className="text-base sm:text-lg font-bold">{decisionVerdict.title}</p>
-            <p className="text-sm leading-relaxed opacity-90">{decisionVerdict.body}</p>
+          <div className={`p-3.5 sm:p-4 rounded-xl border ${decisionVerdict.boxClass} space-y-2.5`}>
+            <div className="space-y-0.5">
+              <p className="text-sm sm:text-base font-bold">{decisionVerdict.title}</p>
+              <p className="text-xs sm:text-sm leading-relaxed opacity-90">{decisionVerdict.body}</p>
+            </div>
 
             {result.integratedSystem.length > 0 && (
-              <div className="pt-2 space-y-2.5">
+              <div className="pt-1 space-y-2">
                 {result.integratedSystem.map((item) => {
                   const friendlyDiseases = item.Хвороби.split(', ')
                     .map((d) => {
@@ -503,7 +472,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                   return (
                     <div
                       key={`${item.Номер}-${item.Дата}`}
-                      className="p-3.5 rounded-lg bg-white border border-slate-200 text-slate-800 space-y-1.5"
+                      className="px-3.5 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-800 space-y-1"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-bold text-sm text-slate-900 tabular-nums">
@@ -515,13 +484,13 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                       </div>
 
                       {item.requiresAgronomistConfirmation && (
-                        <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                        <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded px-2.5 py-1">
                           {t('potentialMergeAgronomistConfirmation')}
                         </p>
                       )}
 
                       {item.suitableWindowAvailable === false && (
-                        <p className="text-xs font-semibold text-red-800 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
+                        <p className="text-xs font-semibold text-red-800 bg-red-50 border border-red-200 rounded px-2.5 py-1">
                           {t('simpleResSprayWindowNoneOnDay')}
                         </p>
                       )}
@@ -533,17 +502,17 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
           </div>
         </section>
 
-        {/* ================= QUESTION 3: WHEN DO WEATHER CONDITIONS ALLOW SPRAYING? ================= */}
-        <section className="space-y-4">
-          <div>
-            <h3 className="text-lg sm:text-xl font-bold text-slate-900">
+        {/* ================= CORE FOCUS 3: WEATHER SPRAY WINDOWS ================= */}
+        <section className="space-y-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">
               {t('simpleResQ3Title')}
             </h3>
-            <p className="mt-1 text-sm text-slate-600">{t('simpleResSprayWindowsSubtitle')}</p>
+            <p className="text-xs text-slate-500">{t('simpleResSprayWindowsSubtitle')}</p>
           </div>
 
           {sprayWindowRows.length === 0 ? (
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-600">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-600">
               {t('simpleResSprayWindowNonePeriod')}
             </div>
           ) : (
@@ -551,10 +520,10 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
               {sprayWindowRows.map((entry) => (
                 <div
                   key={entry.dateDisplay}
-                  className="p-4 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="px-3.5 py-2.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-bold text-slate-900 text-sm sm:text-base tabular-nums">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900 text-sm tabular-nums">
                       {entry.dateDisplay}
                     </span>
                     {entry.isRecommended && (
@@ -564,7 +533,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                     )}
                   </div>
                   {entry.hours.length > 0 ? (
-                    <span className="text-sm font-mono font-semibold text-emerald-800 tabular-nums">
+                    <span className="text-xs sm:text-sm font-mono font-semibold text-emerald-800 tabular-nums">
                       {entry.formattedRange}
                     </span>
                   ) : (
@@ -578,12 +547,12 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
           )}
         </section>
 
-        {/* ================= DETAILED ANALYSIS DISCLOSURE ================= */}
-        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        {/* ================= DETAILED ANALYSIS & AUXILIARY VIEWS ================= */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => setShowDetailedAnalysis((prev) => !prev)}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] rounded-xl border border-emerald-700 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-sm sm:text-base transition-colors"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-lg border border-emerald-700 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-xs sm:text-sm transition-colors whitespace-nowrap"
             aria-expanded={showDetailedAnalysis}
           >
             <span>
@@ -592,7 +561,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
                 : t('simpleResDetailedAnalysisBtn')}
             </span>
             <ChevronDownIcon
-              className={`w-5 h-5 transition-transform ${
+              className={`w-4 h-4 transition-transform ${
                 showDetailedAnalysis ? 'rotate-180' : ''
               }`}
             />
@@ -602,7 +571,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('weather')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
             >
               <WeatherIcon className="w-4 h-4" />
               <span>{t('weatherButton')}</span>
@@ -610,7 +579,7 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('riskGraph')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
             >
               <ChartIcon className="w-4 h-4" />
               <span>{t('riskGraphButton')}</span>
@@ -621,12 +590,17 @@ export const StandardResultsView: React.FC<StandardResultsViewProps> = ({
 
       {/* Full Detailed Scientific Analysis (Indexes, Charts, Sources, Integrated Table) */}
       {showDetailedAnalysis && (
-        <div className="pt-2">
+        <div className="pt-1">
           <ResultsDisplay
             result={result}
+            farmName={farmName}
+            fieldName={fieldName}
             onRestart={onRestart}
+            onRefreshForecast={onRefreshForecast}
+            onLogTreatment={onLogTreatment}
             onNavigate={onNavigate}
             onCardSelect={onCardSelect}
+            hideHeaderActions
           />
         </div>
       )}

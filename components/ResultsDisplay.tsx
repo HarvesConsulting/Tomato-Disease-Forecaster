@@ -12,9 +12,14 @@ import { OtherDiseasesSection } from './OtherDiseasesSection';
 
 interface ResultsDisplayProps {
   result: PredictionResult;
+  farmName?: string;
+  fieldName?: string;
   onRestart: () => void;
+  onRefreshForecast?: () => void;
+  onLogTreatment?: () => void;
   onNavigate: (view: 'weather' | 'summary' | 'riskGraph') => void;
   onCardSelect: (item: SprayTreatment, index: number) => void;
+  hideHeaderActions?: boolean;
 }
 
 const diseaseKeyMap: Record<string, string> = {
@@ -40,7 +45,17 @@ const StatCard: React.FC<{ icon: React.ReactNode, label: string, value: string |
 );
 
 
-export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestart, onNavigate, onCardSelect }) => {
+export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({
+  result,
+  farmName,
+  fieldName,
+  onRestart,
+  onRefreshForecast,
+  onLogTreatment,
+  onNavigate,
+  onCardSelect,
+  hideHeaderActions = false,
+}) => {
   const { t } = useTranslation();
   const topRef = useRef<HTMLDivElement>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -140,44 +155,103 @@ export const ResultsDisplay: React.FC<ResultsDisplayProps> = ({ result, onRestar
   const hasTreatments = result.integratedSystem.length > 0;
   const totalRain = result.rainDaily.reduce((sum, day) => sum + day.rain, 0);
 
+  const headingTitle = fieldName
+    ? farmName
+      ? `${farmName} · ${fieldName}`
+      : fieldName
+    : t('resultsTitle');
+
   return (
     <>
-      <div ref={topRef} className="bg-white/80 backdrop-blur-xl p-4 sm:p-6 md:p-8 rounded-2xl shadow-xl border border-white/30 space-y-8">
-        {/* Header */}
-        <div className="results-header">
-          <h2 className="text-3xl font-bold text-emerald-800">{t('resultsTitle')}</h2>
-          <p className="text-slate-600">
-              {t('resultsPeriod', { 
-                  start: format(parseISO(result.inputs.plantingDate), "dd.MM.yyyy"),
-                  end: format(parseISO(result.inputs.harvestDate), "dd.MM.yyyy")
-              })}
-          </p>
-        </div>
+      <div ref={topRef} className="max-w-5xl mx-auto bg-white p-4 sm:p-6 rounded-2xl shadow-xs border border-slate-200/90 space-y-5">
+        {/* Compact Header & Actions */}
+        {!hideHeaderActions && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+                {headingTitle}
+              </h2>
+              <p className="mt-0.5 text-xs sm:text-sm text-slate-500 tabular-nums">
+                {t('resultsPeriod', {
+                  start: format(parseISO(result.inputs.plantingDate), 'dd.MM.yyyy'),
+                  end: format(parseISO(result.inputs.harvestDate), 'dd.MM.yyyy'),
+                })}
+                {result.weatherMeta?.timezone ? ` · ${result.weatherMeta.timezone}` : ''}
+              </p>
+            </div>
 
-        {/* Sticky Toolbar */}
-        <div className="sticky top-[70px] z-10 bg-white/60 backdrop-blur-lg py-3 border-y border-slate-200/80 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8">
-          <div className="flex flex-wrap items-center gap-3">
-              <button onClick={onRestart} className="flex items-center gap-2 text-sm font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 px-4 py-2 rounded-full transition shadow-sm"><RestartIcon className="w-4 h-4" /> {t('restartButton')}</button>
-              <div className="flex-grow"></div>
-              <p className="text-sm font-semibold text-slate-600 hidden md:block">{t('additionalInfo')}:</p>
-              <button onClick={() => onNavigate('weather')} className="flex items-center justify-center h-10 w-10 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-full transition shadow-sm" title={t('weatherButton')}><WeatherIcon className="w-5 h-5" /></button>
-              <button onClick={() => onNavigate('riskGraph')} className="flex items-center justify-center h-10 w-10 bg-orange-100 hover:bg-orange-200 text-orange-800 rounded-full transition shadow-sm" title={t('riskGraphButton')}><ChartIcon className="w-5 h-5" /></button>
-              <button onClick={() => onNavigate('summary')} className="flex items-center justify-center h-10 w-10 bg-purple-100 hover:bg-purple-200 text-purple-800 rounded-full transition shadow-sm" title={t('summaryButton')}><SummaryIcon className="w-5 h-5" /></button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onRefreshForecast ? (
+                <button
+                  type="button"
+                  onClick={onRefreshForecast}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <RestartIcon className="w-4 h-4 shrink-0" />
+                  <span>{t('simpleResRefreshForecast')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRestart}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <RestartIcon className="w-4 h-4 shrink-0" />
+                  <span>{t('restartButton')}</span>
+                </button>
+              )}
+              {onLogTreatment && (
+                <button
+                  type="button"
+                  onClick={onLogTreatment}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                >
+                  <span>{t('savedFieldLogTreatmentBtn')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('weather')}
+                className="inline-flex items-center justify-center h-[40px] w-[40px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
+                title={t('weatherButton')}
+                aria-label={t('weatherButton')}
+              >
+                <WeatherIcon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('riskGraph')}
+                className="inline-flex items-center justify-center h-[40px] w-[40px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
+                title={t('riskGraphButton')}
+                aria-label={t('riskGraphButton')}
+              >
+                <ChartIcon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('summary')}
+                className="inline-flex items-center justify-center h-[40px] w-[40px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
+                title={t('summaryButton')}
+                aria-label={t('summaryButton')}
+              >
+                <SummaryIcon className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Dashboard */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <StatCard icon={<SparklesIcon className="w-8 h-8 text-emerald-600"/>} label={t('dashboardTotalTreatments')} value={result.integratedSystem.length} valueClass="text-emerald-700"/>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <StatCard icon={<SparklesIcon className="w-7 h-7 text-emerald-600"/>} label={t('dashboardTotalTreatments')} value={result.integratedSystem.length} valueClass="text-emerald-700 tabular-nums"/>
           <div onClick={() => setIsRiskDatesModalOpen(true)} className="cursor-pointer group">
-            <StatCard icon={<ChartIcon className="w-8 h-8 text-red-600 group-hover:scale-110 transition-transform"/>} label={t('dashboardRiskDays')} value={uniqueRiskDatesCount} valueClass="text-red-700"/>
+            <StatCard icon={<ChartIcon className="w-7 h-7 text-red-600 group-hover:scale-110 transition-transform"/>} label={t('dashboardRiskDays')} value={uniqueRiskDatesCount} valueClass="text-red-700 tabular-nums"/>
           </div>
-          <StatCard icon={<DropletIcon className="w-8 h-8 text-blue-600"/>} label={t('dashboardTotalPrecip')} value={`${totalRain.toFixed(1)} mm`} valueClass="text-blue-700"/>
+          <StatCard icon={<DropletIcon className="w-7 h-7 text-blue-600"/>} label={t('dashboardTotalPrecip')} value={`${totalRain.toFixed(1)} mm`} valueClass="text-blue-700 tabular-nums"/>
         </div>
         
         {/* Weather quality / partial-source warnings */}
         {result.weatherMeta && result.weatherMeta.warnings.length > 0 && (
-          <div className="p-4 bg-amber-50 border-l-4 border-amber-500 text-amber-900 rounded-r-lg text-sm space-y-1">
+          <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm space-y-1">
             {result.weatherMeta.warnings.map((w, idx) => (
               <p key={`${w.code}-${idx}`}>{formatWeatherWarning(w, t)}</p>
             ))}

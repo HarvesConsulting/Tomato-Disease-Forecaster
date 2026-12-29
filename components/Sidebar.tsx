@@ -8,7 +8,6 @@ type NavigableView = 'fields' | 'instructions' | 'models' | 'validation';
 interface SidebarProps {
   isOpen: boolean;
   uiMode: UiMode;
-  onChangeUiMode: (mode: UiMode) => void;
   onClose: () => void;
   onNavigate: (view: NavigableView) => void;
   onOpenJournal: () => void;
@@ -17,7 +16,6 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   uiMode,
-  onChangeUiMode,
   onClose,
   onNavigate,
   onOpenJournal,
@@ -52,45 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          <div className="flex-grow p-5 overflow-y-auto bg-slate-50/50 space-y-7">
-            {/* Interface Mode Switcher */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-500">{t('uiModeLabel')}</p>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeUiMode('standard');
-                    onClose();
-                  }}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
-                    uiMode === 'standard'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t('uiModeStandard')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeUiMode('expert');
-                    onClose();
-                  }}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors ${
-                    uiMode === 'expert'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t('uiModeExpert')}
-                </button>
-              </div>
-              <p className="text-xs text-slate-500">
-                {uiMode === 'standard' ? t('uiModeStandardDesc') : t('uiModeExpertDesc')}
-              </p>
-            </div>
-
+          <div className="flex-grow p-5 overflow-y-auto bg-slate-50/50 space-y-6">
             {/* Navigation */}
             <nav>
               <ul className="space-y-2">

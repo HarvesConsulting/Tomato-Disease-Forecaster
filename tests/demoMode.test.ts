@@ -16,14 +16,16 @@ import type { FungicideApplicationEntry } from '../types';
 
 const TEST_TODAY_ISO = '2026-07-15';
 
-describe('Guest Demo Mode (no Google sign-in required)', () => {
-  it('builds a complete interactive demo workspace with real mathematical forecasts', () => {
+describe('Guest Demo Workspace («АгроСвітанок», no Google sign-in required)', () => {
+  it('builds the АгроСвітанок demo workspace with open-field and greenhouse real forecasts', () => {
     const snapshot = createDemoWorkspaceSnapshot(TEST_TODAY_ISO);
 
     expect(snapshot.todayIso).toBe(TEST_TODAY_ISO);
     expect(snapshot.farms).toHaveLength(1);
     expect(snapshot.farms[0].id).toBe(DEMO_FARM_ID);
     expect(snapshot.farms[0].ownerId).toBe(DEMO_OWNER_ID);
+    expect(snapshot.farms[0].farmName).toContain('АгроСвітанок');
+    expect(snapshot.farms[0].farmName).toContain('Демо');
 
     expect(snapshot.fields).toHaveLength(2);
     expect(snapshot.fields.map((f) => f.id)).toEqual([
@@ -165,11 +167,11 @@ describe('Guest Demo Mode (no Google sign-in required)', () => {
     expect(snapshot.journal).toHaveLength(originalJournalLength);
   });
 
-  it('provides full 8-language translation parity for all Demo Mode UI strings', () => {
+  it('provides full 8-language translation parity for unified navigation selector strings', () => {
     const expectedLangs: DemoModeLang[] = ['uk', 'en', 'es', 'pt', 'fr', 'kk', 'az', 'sw'];
     const baseKeys = Object.keys(demoModeTranslations.uk).sort();
 
-    expect(baseKeys.length).toBeGreaterThanOrEqual(10);
+    expect(baseKeys.length).toBeGreaterThanOrEqual(5);
     for (const lang of expectedLangs) {
       const langDict = demoModeTranslations[lang];
       expect(langDict).toBeDefined();
@@ -189,5 +191,23 @@ describe('Guest Demo Mode (no Google sign-in required)', () => {
     expect(serviceSource).not.toMatch(/firebase\/firestore/);
     expect(serviceSource).not.toMatch(/\b(setDoc|addDoc|updateDoc|deleteDoc)\b/);
     expect(serviceSource).not.toMatch(/\blocalStorage\s*\.\s*(setItem|getItem|removeItem|clear)\b/);
+  });
+
+  it('keeps a single Google Sign-In button in the top header with no DemoModeBanner or duplicate auth CTAs', () => {
+    expect(fs.existsSync(path.resolve(process.cwd(), 'components/DemoModeBanner.tsx'))).toBe(false);
+
+    const appSource = fs.readFileSync(path.resolve(process.cwd(), 'App.tsx'), 'utf8');
+    const sharedWorkspaceSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'components/SharedFieldsWorkspace.tsx'),
+      'utf8'
+    );
+
+    // Exactly one Google Sign-In click handler in App.tsx (top-right header)
+    const signInClicksInApp = appSource.match(/signInWithGoogle\(\)/g) ?? [];
+    expect(signInClicksInApp).toHaveLength(1);
+
+    // Zero duplicate sign-in buttons in SharedFieldsWorkspace
+    expect(sharedWorkspaceSource).not.toMatch(/signInWithGoogle|sharedAuthSignInGoogle|demoBannerSignInBtn/);
+    expect(appSource).not.toMatch(/DemoModeBanner/);
   });
 });

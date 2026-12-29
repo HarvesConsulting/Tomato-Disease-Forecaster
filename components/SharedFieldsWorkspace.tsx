@@ -32,7 +32,6 @@ interface SharedFieldsWorkspaceProps {
   dbError: string | null;
   localFieldsCount: number;
   isDemoMode?: boolean;
-  isSigningIn?: boolean;
   syncedExecutedCountByFieldSeason?: Record<string, number>;
   onSelectFarm: (farmId: string) => void;
   onSelectSeasonForField: (fieldId: string, seasonId: string) => void;
@@ -43,7 +42,6 @@ interface SharedFieldsWorkspaceProps {
   onOpenMigrationModal: () => void;
   onStartOneTimeForecast: () => void;
   onOpenDetailedJournal: () => void;
-  onSignInWithGoogle?: () => void;
   onSwitchAccount: () => void;
   onSignOut: () => void;
 }
@@ -106,7 +104,6 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   dbError,
   localFieldsCount,
   isDemoMode = false,
-  isSigningIn = false,
   syncedExecutedCountByFieldSeason,
   onSelectFarm,
   onSelectSeasonForField,
@@ -117,7 +114,6 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   onOpenMigrationModal,
   onStartOneTimeForecast,
   onOpenDetailedJournal,
-  onSignInWithGoogle,
   onSwitchAccount,
   onSignOut,
 }) => {
@@ -147,53 +143,34 @@ export const SharedFieldsWorkspace: React.FC<SharedFieldsWorkspaceProps> = ({
   }, [fields, selectedFarmId]);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* Header & Account Sync Strip */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="max-w-5xl mx-auto space-y-5">
+      {/* Compact Workspace Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold text-emerald-700">
             {isDemoMode
-              ? `${t('demoBannerLabel')} · ${userDisplayName || 'Harvest Demo Agro'}`
+              ? userDisplayName || 'АгроСвітанок (Демо)'
               : `${t('sharedAuthConnectedLabel')} · ${userDisplayName || userEmail}`}
           </p>
-          <h2 className="mt-0.5 text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          <h2 className="mt-0.5 text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             {t('sharedWorkspaceTitle')}
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {isDemoMode ? t('demoWorkspaceSubtitle') : t('sharedWorkspaceSubtitle')}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onStartOneTimeForecast}
-            className="px-4 py-2.5 min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
-          >
-            {t('sharedOneTimeForecastBtn')}
-          </button>
-          <button
-            type="button"
             onClick={onOpenDetailedJournal}
-            className="px-4 py-2.5 min-h-[42px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+            className="px-3.5 py-2 min-h-[40px] rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
           >
             {t('savedFieldOpenJournalBtn')}
           </button>
-          {isDemoMode && onSignInWithGoogle ? (
-            <button
-              type="button"
-              disabled={isSigningIn}
-              onClick={onSignInWithGoogle}
-              className="inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
-            >
-              {isSigningIn ? t('sharedAuthSigningIn') : t('demoBannerSignInBtn')}
-            </button>
-          ) : (
+          {!isDemoMode && (
             <a
               href={CROP_PROTECTION_APP_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center px-4 py-2.5 min-h-[42px] rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
+              className="inline-flex items-center justify-center px-3.5 py-2 min-h-[40px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
             >
               + {t('sharedAddFieldInCropProtection')}
             </a>

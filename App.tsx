@@ -5,7 +5,7 @@ import { InputForm } from './components/InputForm';
 import { StandardWizard } from './components/StandardWizard';
 import { SavedFieldsDashboard } from './components/SavedFieldsDashboard';
 import { SharedFieldsWorkspace } from './components/SharedFieldsWorkspace';
-import { DemoModeBanner } from './components/DemoModeBanner';
+import { UnifiedFieldSelector } from './components/UnifiedFieldSelector';
 import { StandardResultsView } from './components/StandardResultsView';
 import { ResultsDisplay } from './components/ResultsDisplay';
 import { LoadingSpinner } from './components/LoadingSpinner';
@@ -221,9 +221,8 @@ const App: React.FC = () => {
     seasonId: string;
   } | null>(null);
 
-  // Interactive Guest Demo Mode (auto-activates on first visit without Google sign-in;
+  // Interactive Guest Demo Workspace («АгроСвітанок (Демо)» — active automatically without Google sign-in;
   // strictly in-memory — never writes to Firestore or localStorage)
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
   const [demoSnapshot, setDemoSnapshot] = useState<DemoWorkspaceSnapshot | null>(null);
   const [demoJournal, setDemoJournal] = useState<FungicideApplicationEntry[]>([]);
   const [demoConfigs, setDemoConfigs] = useState<DiseaseForecastConfigDoc[]>([]);
@@ -410,12 +409,11 @@ const App: React.FC = () => {
     };
   }, [authReady, user?.uid]);
 
-  const enterDemoMode = useCallback((initialView: 'results' | 'fields' = 'results') => {
+  const initializeGuestDemoWorkspace = useCallback((initialView: 'results' | 'fields' = 'results') => {
     const snapshot = createDemoWorkspaceSnapshot();
     setDemoSnapshot(snapshot);
     setDemoJournal(snapshot.journal);
     setDemoConfigs(snapshot.configs);
-    setIsDemoMode(true);
     setSelectedFarmId(snapshot.farms[0]?.id ?? '__all__');
     setActiveSharedTarget({
       fieldId: snapshot.defaultFieldId,
@@ -428,34 +426,42 @@ const App: React.FC = () => {
     setCurrentView(initialView);
   }, []);
 
-  // Automatic first-visit Demo Mode when visitor has not signed into Google;
-  // cleanly exits Demo Mode with zero leakage the instant the user signs into Google.
+  // Automatically work with demo farm «АгроСвітанок (Демо)» when unauthenticated;
+  // cleanly clear all demo state with zero leakage the instant the user signs into Google,
+  // and re-initialize cleanly if the user later signs out.
   useEffect(() => {
     if (!authReady) return;
     if (user) {
-      hasAutoInitializedDemoRef.current = true;
-      if (isDemoMode) {
-        setIsDemoMode(false);
+      hasAutoInitializedDemoRef.current = false;
+      if (demoSnapshot) {
         setDemoSnapshot(null);
         setDemoJournal([]);
         setDemoConfigs([]);
         setActiveSharedTarget(null);
         setResults(null);
         setSelectedCard(null);
-        if (currentView !== 'fields') {
-          setCurrentView('form');
-        }
+        setCurrentView('form');
       }
       return;
     }
 
     if (!hasAutoInitializedDemoRef.current) {
       hasAutoInitializedDemoRef.current = true;
-      enterDemoMode('results');
+      initializeGuestDemoWorkspace('results');
     }
-  }, [authReady, user, isDemoMode, currentView, enterDemoMode]);
+  }, [authReady, user, demoSnapshot, initializeGuestDemoWorkspace]);
 
-  const isGuestDemoActive = Boolean(isDemoMode && !user && demoSnapshot);
+  // Guest demo workspace is always available for unauthenticated visitors;
+  // demo-engine calculations & in-memory journal apply whenever operating on a demo field.
+  const isGuestDemoActive = Boolean(!user && demoSnapshot);
+  const isDemoFieldTarget = Boolean(
+    isGuestDemoActive &&
+      (Boolean(activeSharedTarget) ||
+        currentView === 'fields' ||
+        Boolean(
+          journalModalFieldId && demoSnapshot?.fields.some((f) => f.id === journalModalFieldId)
+        ))
+  );
   const effectiveOwnerId = user?.uid ?? (isGuestDemoActive ? DEMO_OWNER_ID : null);
   const effectiveFarms = isGuestDemoActive && demoSnapshot ? demoSnapshot.farms : sharedFarms;
   const effectiveFields = isGuestDemoActive && demoSnapshot ? demoSnapshot.fields : sharedFields;
@@ -463,8 +469,8 @@ const App: React.FC = () => {
   const effectiveConfigs = isGuestDemoActive ? demoConfigs : sharedConfigs;
   const effectiveOperationalPlans =
     isGuestDemoActive && demoSnapshot ? demoSnapshot.operationalPlans : operationalPlans;
-  const effectiveJournal = isGuestDemoActive ? demoJournal : sharedJournal;
-  const setEffectiveJournal = isGuestDemoActive ? setDemoJournal : setSharedJournal;
+  const effectiveJournal = isDemoFieldTarget ? demoJournal : sharedJournal;
+  const setEffectiveJournal = isDemoFieldTarget ? setDemoJournal : setSharedJournal;
 
   // Persist user-scoped farm selection
   useEffect(() => {
@@ -641,6 +647,14 @@ const App: React.FC = () => {
         ? effectiveFields.find((f) => f.id === activeSharedTarget.fieldId) ?? null
         : null,
     [effectiveFields, activeSharedTarget]
+  );
+
+  const activeSharedFarm = useMemo(
+    () =>
+      activeSharedField
+        ? effectiveFarms.find((f) => f.id === activeSharedField.farmId) ?? null
+        : null,
+    [effectiveFarms, activeSharedField]
   );
 
   const activeSharedSeason = useMemo(
@@ -1022,16 +1036,71 @@ const App: React.FC = () => {
     ]
   );
 
-  const handleSelectDemoField = useCallback(
+  const resolvePreferredTomatoSeasonForField = useCallback(
+    (fieldId: string): SharedFieldSeason | null => {
+      const fieldSeasons = effectiveSeasons.filter((s) => s.fieldId === fieldId);
+      if (fieldSeasons.length === 0) return null;
+      const chosenId = selectedSeasonByField[fieldId];
+      if (chosenId) {
+        const chosen = fieldSeasons.find((s) => s.seasonId === chosenId);
+        if (chosen && isTomatoCropType(chosen.cropType)) return chosen;
+      }
+      return fieldSeasons.find((s) => isTomatoCropType(s.cropType)) ?? null;
+    },
+    [effectiveSeasons, selectedSeasonByField]
+  );
+
+  const handleSelectUnifiedField = useCallback(
     (fieldId: string) => {
-      if (!demoSnapshot) return;
-      const field = demoSnapshot.fields.find((f) => f.id === fieldId);
-      const season = demoSnapshot.seasons.find((s) => s.fieldId === fieldId);
-      if (field && season) {
-        void runForecastForSharedFieldSeason(field, season);
+      const field = effectiveFields.find((f) => f.id === fieldId);
+      if (!field) return;
+      if (field.farmId && field.farmId !== selectedFarmId) {
+        setSelectedFarmId(field.farmId);
+      }
+      const tomatoSeason = resolvePreferredTomatoSeasonForField(field.id);
+      if (tomatoSeason) {
+        void runForecastForSharedFieldSeason(field, tomatoSeason);
+      } else {
+        setActiveSharedTarget(null);
+        setCurrentView('fields');
       }
     },
-    [demoSnapshot, runForecastForSharedFieldSeason]
+    [
+      effectiveFields,
+      selectedFarmId,
+      resolvePreferredTomatoSeasonForField,
+      runForecastForSharedFieldSeason,
+    ]
+  );
+
+  const handleSelectUnifiedFarm = useCallback(
+    (farmId: string) => {
+      setSelectedFarmId(farmId);
+      const farmFields = effectiveFields.filter((f) => f.farmId === farmId);
+      if (farmFields.length === 0) {
+        setActiveSharedTarget(null);
+        return;
+      }
+      const stillInFarm =
+        activeSharedTarget && farmFields.some((f) => f.id === activeSharedTarget.fieldId);
+      if (stillInFarm) return;
+
+      for (const candidate of farmFields) {
+        const tomatoSeason = resolvePreferredTomatoSeasonForField(candidate.id);
+        if (tomatoSeason) {
+          void runForecastForSharedFieldSeason(candidate, tomatoSeason);
+          return;
+        }
+      }
+      setActiveSharedTarget(null);
+      setCurrentView('fields');
+    },
+    [
+      effectiveFields,
+      activeSharedTarget,
+      resolvePreferredTomatoSeasonForField,
+      runForecastForSharedFieldSeason,
+    ]
   );
 
   const handleConfirmMissingForecastData = async (payload: {
@@ -1313,9 +1382,6 @@ const App: React.FC = () => {
   );
 
   const handleStartOneTimeForecast = () => {
-    if (isDemoMode) {
-      setIsDemoMode(false);
-    }
     setActiveSharedTarget(null);
     setActiveFieldId(null);
     setWizardInitialData(
@@ -1396,7 +1462,7 @@ const App: React.FC = () => {
     setEffectiveJournal(nextJournal);
     setLastTreatmentAnswer('treated');
 
-    if (!isGuestDemoActive && targetId && savedFields.some((f) => f.id === targetId)) {
+    if (!isDemoFieldTarget && targetId && savedFields.some((f) => f.id === targetId)) {
       setSavedFields((prev) => {
         const next = prev.map((f) =>
           f.id === targetId
@@ -1529,17 +1595,19 @@ const App: React.FC = () => {
         <StandardWizard
           initialData={wizardInitialData}
           isEditingProfile={Boolean(activeFieldId || activeSharedTarget)}
-          hasSavedFields={savedFields.length > 0 || Boolean(user) || isGuestDemoActive}
+          hasSavedFields={false}
           isSharedFieldMode={Boolean((user || isGuestDemoActive) && activeSharedTarget)}
           sharedContextLabel={activeSharedLabel}
           journalCount={activeFieldJournalCount}
           isLoading={isLoading}
           onSubmit={handleStandardWizardSubmit}
           onSaveWithoutForecast={
-            !user && !isGuestDemoActive ? handleSaveLocalFieldWithoutForecast : undefined
+            !user && !isDemoFieldTarget ? handleSaveLocalFieldWithoutForecast : undefined
           }
           onOpenDetailedJournal={() => handleOpenJournalModal()}
-          onBackToFields={() => handleNavigate('fields')}
+          onBackToFields={
+            activeFieldId || activeSharedTarget ? () => handleNavigate('fields') : undefined
+          }
         />
       </div>
     );
@@ -1548,8 +1616,8 @@ const App: React.FC = () => {
   const renderFieldsDashboard = () => {
     if (!authReady) {
       return (
-        <div className="max-w-xl mx-auto my-8 p-8 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-center space-y-3">
-          <div className="mx-auto h-7 w-7 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin" />
+        <div className="max-w-xl mx-auto my-6 p-6 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-center space-y-2.5">
+          <div className="mx-auto h-6 w-6 rounded-full border-2 border-emerald-700 border-t-transparent animate-spin" />
           <p className="text-sm font-medium text-slate-600">{t('sharedLoadingData')}</p>
         </div>
       );
@@ -1559,7 +1627,7 @@ const App: React.FC = () => {
       return (
         <SharedFieldsWorkspace
           userDisplayName={
-            user ? user.displayName || '' : effectiveFarms[0]?.farmName || 'Harvest Demo Agro'
+            user ? user.displayName || '' : effectiveFarms[0]?.farmName || 'АгроСвітанок (Демо)'
           }
           userEmail={user ? user.email || '' : ''}
           farms={effectiveFarms}
@@ -1573,7 +1641,6 @@ const App: React.FC = () => {
           dbError={isGuestDemoActive ? null : sharedDbError}
           localFieldsCount={isGuestDemoActive ? 0 : savedFields.length}
           isDemoMode={isGuestDemoActive}
-          isSigningIn={isSigningIn}
           syncedExecutedCountByFieldSeason={syncedExecutedCountByFieldSeason}
           onSelectFarm={setSelectedFarmId}
           onSelectSeasonForField={(fieldId, seasonId) =>
@@ -1588,73 +1655,27 @@ const App: React.FC = () => {
           onOpenMigrationModal={() => setIsMigrationModalOpen(true)}
           onStartOneTimeForecast={handleStartOneTimeForecast}
           onOpenDetailedJournal={() => handleOpenJournalModal()}
-          onSignInWithGoogle={() => void signInWithGoogle()}
           onSwitchAccount={() => void reauthenticateWithGoogle()}
           onSignOut={() => void signOutUser()}
         />
       );
     }
 
-    return (
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Harvest Consulting Shared DB Start / Sign-In Screen */}
-        <section className="rounded-2xl bg-white border border-emerald-200/90 shadow-xs p-6 sm:p-8 space-y-6">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-semibold text-emerald-700">Harvest Consulting</p>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-              {t('sharedAuthBannerTitle')}
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {t('sharedAuthBannerBody')}
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center flex-wrap gap-3">
-            <button
-              type="button"
-              disabled={isSigningIn}
-              onClick={() => void signInWithGoogle()}
-              className="px-6 py-3 min-h-[46px] rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-sm font-bold transition-colors shadow-xs whitespace-nowrap"
-            >
-              {isSigningIn ? t('sharedAuthSigningIn') : t('sharedAuthSignInGoogle')}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => enterDemoMode('results')}
-              className="px-5 py-3 min-h-[46px] rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              {t('demoStartDemoBtn')}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleStartOneTimeForecast}
-              className="px-5 py-3 min-h-[46px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors whitespace-nowrap"
-            >
-              {t('sharedOneTimeForecastBtn')}
-            </button>
-          </div>
-
-          <p className="text-xs text-slate-500 border-t border-slate-100 pt-4">
-            {t('sharedAuthReauthHint')}
-          </p>
-        </section>
-
-        {/* Optional local legacy fields saved on this browser */}
-        {savedFields.length > 0 && (
-          <SavedFieldsDashboard
-            fields={savedFields}
-            isLoading={isLoading}
-            onRefreshForecast={(p) => void handleRefreshFieldProfile(p)}
-            onLogTreatment={(p) => handleOpenQuickTreatmentLocal(p)}
-            onEditSettings={handleEditFieldSettings}
-            onDeleteField={handleDeleteFieldProfile}
-            onAddNewField={handleStartOneTimeForecast}
-            onOpenDetailedJournal={(p) => handleOpenJournalModal(p?.id)}
-          />
-        )}
+    return savedFields.length > 0 ? (
+      <div className="max-w-5xl mx-auto">
+        <SavedFieldsDashboard
+          fields={savedFields}
+          isLoading={isLoading}
+          onRefreshForecast={(p) => void handleRefreshFieldProfile(p)}
+          onLogTreatment={(p) => handleOpenQuickTreatmentLocal(p)}
+          onEditSettings={handleEditFieldSettings}
+          onDeleteField={handleDeleteFieldProfile}
+          onAddNewField={handleStartOneTimeForecast}
+          onOpenDetailedJournal={(p) => handleOpenJournalModal(p?.id)}
+        />
       </div>
+    ) : (
+      renderFormOrWizard()
     );
   };
 
@@ -1663,8 +1684,8 @@ const App: React.FC = () => {
 
     if (error) {
       return (
-        <div className="space-y-6">
-          <div className="max-w-2xl mx-auto p-4 bg-red-50 border border-red-200 text-red-900 rounded-xl shadow-xs">
+        <div className="space-y-4">
+          <div className="max-w-2xl mx-auto p-3.5 bg-red-50 border border-red-200 text-red-900 rounded-xl shadow-xs">
             <p className="font-bold text-sm">{t('errorTitle')}</p>
             <p className="text-sm mt-0.5">{t(error, errorParams)}</p>
           </div>
@@ -1672,6 +1693,20 @@ const App: React.FC = () => {
         </div>
       );
     }
+
+    const activeRefreshHandler =
+      activeSharedField && activeSharedSeason
+        ? () => void runForecastForSharedFieldSeason(activeSharedField, activeSharedSeason)
+        : activeFieldProfile
+        ? () => void handleRefreshFieldProfile(activeFieldProfile)
+        : results
+        ? () => void handleGenerate(results.inputs)
+        : undefined;
+
+    const activeLogTreatmentHandler = () =>
+      activeSharedField
+        ? handleOpenQuickTreatmentShared(activeSharedField, activeSharedSeason ?? undefined)
+        : handleOpenQuickTreatmentLocal(activeFieldProfile);
 
     switch (currentView) {
       case 'fields':
@@ -1684,23 +1719,12 @@ const App: React.FC = () => {
           return (
             <StandardResultsView
               result={results}
+              farmName={activeSharedFarm?.farmName}
               fieldName={activeSharedField?.fieldName ?? activeFieldProfile?.name}
               treatmentAnswer={lastTreatmentAnswer}
-              hasSavedFields={Boolean(user) || isGuestDemoActive || savedFields.length > 0}
               onRestart={handleRestart}
-              onRefreshForecast={
-                activeSharedField && activeSharedSeason
-                  ? () => void runForecastForSharedFieldSeason(activeSharedField, activeSharedSeason)
-                  : activeFieldProfile
-                  ? () => void handleRefreshFieldProfile(activeFieldProfile)
-                  : () => void handleGenerate(results.inputs)
-              }
-              onLogTreatment={() =>
-                activeSharedField
-                  ? handleOpenQuickTreatmentShared(activeSharedField, activeSharedSeason ?? undefined)
-                  : handleOpenQuickTreatmentLocal(activeFieldProfile)
-              }
-              onBackToFields={() => handleNavigate('fields')}
+              onRefreshForecast={activeRefreshHandler}
+              onLogTreatment={activeLogTreatmentHandler}
               onNavigate={handleNavigate}
               onCardSelect={handleCardSelect}
             />
@@ -1709,7 +1733,11 @@ const App: React.FC = () => {
         return (
           <ResultsDisplay
             result={results}
+            farmName={activeSharedFarm?.farmName}
+            fieldName={activeSharedField?.fieldName ?? activeFieldProfile?.name}
             onRestart={handleRestart}
+            onRefreshForecast={activeRefreshHandler}
+            onLogTreatment={activeLogTreatmentHandler}
             onNavigate={handleNavigate}
             onCardSelect={handleCardSelect}
           />
@@ -1771,31 +1799,41 @@ const App: React.FC = () => {
     }
   };
 
+  const isCoordinateForecastActive = currentView === 'form' && !activeSharedTarget;
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-stone-50 via-stone-50 to-emerald-50/70 text-slate-800 flex flex-col">
-      {/* Clean Single-Row Top Header */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
-        <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-stone-50 text-slate-800 flex flex-col">
+      {/* Compact Single-Row Top Header — Sole Google Auth Button in Top-Right */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30">
+        <div className="container mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={handleStartOneTimeForecast}
-            className="flex items-center gap-2.5 text-left min-w-0"
+            onClick={() => {
+              if (results) {
+                setCurrentView('results');
+              } else if (effectiveFields.length > 0) {
+                handleSelectUnifiedField(effectiveFields[0].id);
+              } else {
+                handleStartOneTimeForecast();
+              }
+            }}
+            className="flex items-center gap-2 text-left min-w-0"
           >
-            <LogoIcon className="h-8 w-8 sm:h-9 sm:w-9 text-emerald-700 shrink-0" />
-            <span className="text-base sm:text-xl font-bold text-emerald-900 tracking-tight truncate">
+            <LogoIcon className="h-7 w-7 sm:h-8 sm:w-8 text-emerald-700 shrink-0" />
+            <span className="text-sm sm:text-lg font-bold text-emerald-950 tracking-tight truncate">
               {t('headerTitle')}
             </span>
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Google Auth Button / Account Menu */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Sole Google Auth Button / Account Menu */}
             {authReady &&
               (user ? (
                 <div className="relative" ref={accountDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setAccountDropdownOpen((prev) => !prev)}
-                    className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 px-2.5 py-1.5 min-h-[38px] text-xs font-semibold text-emerald-900 transition-colors max-w-[160px] sm:max-w-[220px]"
+                    className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-emerald-900 transition-colors max-w-[140px] sm:max-w-[210px]"
                   >
                     <span className="truncate">{user.displayName || user.email}</span>
                     <ChevronDownIcon
@@ -1842,7 +1880,7 @@ const App: React.FC = () => {
                   type="button"
                   disabled={isSigningIn}
                   onClick={() => void signInWithGoogle()}
-                  className="px-3 py-1.5 min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
+                  className="px-2.5 sm:px-3.5 py-1.5 min-h-[36px] rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap"
                 >
                   {isSigningIn ? t('sharedAuthSigningIn') : t('sharedAuthSignInGoogle')}
                 </button>
@@ -1852,11 +1890,11 @@ const App: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLangDropdownOpen((prev) => !prev)}
-                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1.5 min-h-[38px] text-xs sm:text-sm font-semibold text-slate-700 transition-colors"
+                className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2 sm:px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-slate-700 transition-colors"
               >
                 <span>{i18n.language.toUpperCase()}</span>
                 <ChevronDownIcon
-                  className={`w-4 h-4 transition-transform ${
+                  className={`w-3.5 h-3.5 transition-transform ${
                     isLangDropdownOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -1890,7 +1928,7 @@ const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
+              className="p-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-800 transition-colors"
               aria-label={t('openMenu')}
               title={t('openMenu')}
             >
@@ -1902,7 +1940,7 @@ const App: React.FC = () => {
 
       {/* Auth Error Alert */}
       {authErrorCode && (
-        <div className="bg-red-50 border-b border-red-200 px-4 py-2.5">
+        <div className="bg-red-50 border-b border-red-200 px-3 sm:px-4 py-2">
           <div className="container mx-auto flex items-center justify-between gap-3 text-xs text-red-900">
             <span>{t(authErrorCode)}</span>
             <button
@@ -1916,74 +1954,63 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Workspace Mode & Context Bar */}
-      <div className="border-b border-slate-200/70 bg-white/60">
-        <div className="container mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Standard / Expert Mode Segmented Control */}
-          <div
-            className="inline-flex items-center p-1 rounded-xl bg-slate-200/70"
-            role="group"
-            aria-label={t('uiModeLabel')}
-          >
-            <button
-              type="button"
-              onClick={() => handleUiModeChange('standard')}
-              className={`px-3.5 py-1.5 min-h-[34px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
-                uiMode === 'standard'
-                  ? 'bg-white text-emerald-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {t('uiModeStandard')}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleUiModeChange('expert')}
-              className={`px-3.5 py-1.5 min-h-[34px] rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
-                uiMode === 'expert'
-                  ? 'bg-white text-emerald-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {t('uiModeExpert')}
-            </button>
-          </div>
+      {/* Unified Top Workspace Navigation Bar (Farm/Field + Standard/Expert + One-Time Coordinates Forecast) */}
+      <div className="border-b border-slate-200/80 bg-white">
+        <div className="container mx-auto px-3 sm:px-4 py-2 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          <UnifiedFieldSelector
+            farms={effectiveFarms}
+            fields={effectiveFields}
+            selectedFarmId={selectedFarmId}
+            activeFieldId={activeSharedField?.id ?? null}
+            isLoading={Boolean(user && isSharedLoading)}
+            onSelectFarm={handleSelectUnifiedFarm}
+            onSelectField={handleSelectUnifiedField}
+          />
 
-          {/* Contextual Workspace Actions */}
-          <div className="flex items-center gap-3 text-xs sm:text-sm">
-            {currentView !== 'fields' && (
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
+            {/* Standard / Expert Mode Segmented Control */}
+            <div
+              className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80"
+              role="group"
+              aria-label={t('uiModeLabel')}
+            >
               <button
                 type="button"
-                onClick={() => handleNavigate('fields')}
-                className="font-semibold text-slate-600 hover:text-emerald-800 transition-colors whitespace-nowrap"
+                onClick={() => handleUiModeChange('standard')}
+                className={`px-3 py-1.5 min-h-[34px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  uiMode === 'standard'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                {user
-                  ? `${t('savedFieldsTitle')} (${sharedFields.length})`
-                  : isGuestDemoActive
-                  ? t('demoBannerOpenFieldsBtn', { count: effectiveFields.length })
-                  : savedFields.length > 0
-                  ? `${t('savedFieldsTitle')} (${savedFields.length})`
-                  : t('savedFieldsTitle')}
+                {t('uiModeStandard')}
               </button>
-            )}
-            {!user && !isGuestDemoActive && (
               <button
                 type="button"
-                onClick={() => enterDemoMode('results')}
-                className="font-semibold text-amber-800 hover:text-amber-950 transition-colors whitespace-nowrap"
+                onClick={() => handleUiModeChange('expert')}
+                className={`px-3 py-1.5 min-h-[34px] rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                  uiMode === 'expert'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                {t('demoContextOpenBtn')}
+                {t('uiModeExpert')}
               </button>
-            )}
-            {currentView !== 'form' && (
-              <button
-                type="button"
-                onClick={handleStartOneTimeForecast}
-                className="font-semibold text-slate-600 hover:text-emerald-800 transition-colors whitespace-nowrap"
-              >
-                {t('sharedOneTimeForecastBtn')}
-              </button>
-            )}
+            </div>
+
+            {/* Single One-Time Forecast by Coordinates Action */}
+            <button
+              type="button"
+              onClick={handleStartOneTimeForecast}
+              className={`px-3 py-1.5 min-h-[38px] rounded-lg border text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                isCoordinateForecastActive
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                  : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              {t('sharedOneTimeForecastBtn')}
+            </button>
+
             {uiMode === 'expert' && (
               <button
                 type="button"
@@ -1992,7 +2019,7 @@ const App: React.FC = () => {
                     currentView === 'validation' ? (results ? 'results' : 'form') : 'validation'
                   )
                 }
-                className={`font-semibold transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-1.5 min-h-[38px] text-xs font-semibold transition-colors whitespace-nowrap ${
                   currentView === 'validation'
                     ? 'text-emerald-800 underline underline-offset-4'
                     : 'text-slate-600 hover:text-emerald-800'
@@ -2005,29 +2032,10 @@ const App: React.FC = () => {
         </div>
       </div>
 
-      {/* Interactive Guest Demo Mode Banner (non-sticky; zero Google sign-in required) */}
-      {isGuestDemoActive && demoSnapshot && (
-        <DemoModeBanner
-          demoFields={demoSnapshot.fields}
-          activeDemoFieldId={activeSharedField?.id ?? null}
-          showFieldSwitcher={
-            currentView === 'results' ||
-            currentView === 'weather' ||
-            currentView === 'riskGraph' ||
-            currentView === 'summary' ||
-            currentView === 'integrated'
-          }
-          isSigningIn={isSigningIn}
-          onSelectDemoField={handleSelectDemoField}
-          onTryOwnField={handleStartOneTimeForecast}
-          onSignInWithGoogle={() => void signInWithGoogle()}
-        />
-      )}
+      {/* Main Content — Minimal Top Padding so Forecast Results Sit Directly Near Top */}
+      <main className="container mx-auto px-3 sm:px-4 py-3 sm:py-4 flex-grow">{renderContent()}</main>
 
-      {/* Main Content */}
-      <main className="container mx-auto px-4 py-6 md:py-8 flex-grow">{renderContent()}</main>
-
-      <footer className="text-center py-5 text-slate-500 text-xs border-t border-slate-200/60">
+      <footer className="text-center py-4 text-slate-500 text-xs border-t border-slate-200/60">
         <p>
           &copy; {new Date().getFullYear()} Harvest Consulting · {t('headerTitle')}.{' '}
           {t('footerRights')}
@@ -2038,7 +2046,6 @@ const App: React.FC = () => {
       <Sidebar
         isOpen={isSidebarOpen}
         uiMode={uiMode}
-        onChangeUiMode={handleUiModeChange}
         onClose={() => setSidebarOpen(false)}
         onNavigate={(view) => {
           handleNavigate(view);
